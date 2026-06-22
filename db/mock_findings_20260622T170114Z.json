@@ -1,0 +1,23 @@
+[
+  {
+    "config_rule": "restricted-ssh",
+    "resource_id": "sg-0abc123def456",
+    "resource_type": "AWS::EC2::SecurityGroup",
+    "compliance_type": "NON_COMPLIANT",
+    "annotation": "Security group allows unrestricted SSH access on port 22"
+  },
+  {
+    "config_rule": "s3-bucket-public-read-prohibited",
+    "resource_id": "org-siem-logs-123456789012",
+    "resource_type": "AWS::S3::Bucket",
+    "compliance_type": "NON_COMPLIANT",
+    "annotation": "S3 bucket allows public read access"
+  },
+  {
+    "config_rule": "mfa-enabled-for-iam-console-access",
+    "resource_id": "DENYLIST_ENTRY_27",
+    "resource_type": "AWS::IAM::User",
+    "compliance_type": "NON_COMPLIANT",
+    "annotation": "IAM user does not have MFA enabled for console access"
+  }
+]
