@@ -1,1 +1,4 @@
 venv/
+.env
+*.db
+db/mock_findings_*.json
