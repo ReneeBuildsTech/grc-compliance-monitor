@@ -1,4 +1,35 @@
-venv/
+# Environment
 .env
+
+# Database
 *.db
 db/mock_findings_*.json
+
+# Virtual environment
+venv/
+
+# Logs
+logs/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+
+# Lambda build artifacts
+lambda/*.zip
+
+# Temp
+/tmp/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
