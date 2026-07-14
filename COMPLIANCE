@@ -1,0 +1,75 @@
+# Compliance Mapping — GRC Compliance Monitor
+## Automated Controls Verification · Python · SQL · Dashboard Reports · Audit Logging
+
+This document maps the GRC Compliance Monitor project to industry compliance frameworks. This application serves as a centralized compliance monitoring platform, executing structured policy assessments, validating security configurations, and aggregating audit-ready telemetry.
+
+---
+
+## PCI DSS v4.0
+
+| Control ID | Requirement | Implementation Evidence |
+|---|---|---|
+| Req 10.2.1 | Audit logs capture all access to system components | The compliance monitor aggregates execution records, system access logs, and framework compliance status events |
+| Req 10.3.2 | Audit logs are protected from destruction and unauthorized modifications | Monitoring database entries write with structural integrity constraints; records are archived to append-only structures |
+| Req 10.5.1 | Retain audit log history for at least 12 months | Storage retention policies ensure raw compliance telemetry and execution trends are retained for audit validation |
+| Req 12.3.3 | All cryptographic keys and certificates are documented and in use | Integrations run exclusively over encrypted interfaces; TLS configurations are continuously validated by monitor probes |
+
+---
+
+## SOX ITGC (IT General Controls)
+
+| Control ID | Requirement | Implementation Evidence |
+|---|---|---|
+| CC7.2 | The entity monitors system components for anomalies | Monitor tracks continuous security postures across target infrastructure environments and generates real-time alerts |
+| CC9.1 | The entity identifies and assesses risks | Controls assessment engine compares configurations to formal compliance benchmarks and flags gaps with severity ratings |
+| Section 404 | Management assessment of internal controls over financial reporting | Generates signed, tamper-resistant PDF audit reports mapping the compliance of critical financial databases |
+
+---
+
+## NIST SP 800-53 Rev 5
+
+| Control ID | Requirement | Implementation Evidence |
+|---|---|---|
+| AC-6 | Least Privilege | Admin console UI access is limited using role-based access controls (RBAC) to ensure read-only access for auditors |
+| AU-2 | Event Logging | Aggregates check evaluations, run configurations, system failures, and compliance status updates |
+| AU-9 | Protection of Audit Information | Stores scan histories with database-level integrity constraints to prevent alteration of compliance evidence |
+| SC-8 | Transmission Confidentiality and Integrity | Secure configurations enforce TLS v1.2/v1.3 for all incoming dashboard sessions and external API queries |
+| SI-2 | Flaw Remediation | Automatically schedules compliance assessments and tracks remediated findings from generation to closure |
+
+---
+
+## ISO 27001:2022
+
+| Control | Requirement | Implementation Evidence |
+|---|---|---|
+| A.5.15 | Access control | Enforces distinct user views (Administrator vs. Auditor) to maintain segregation of duties |
+| A.8.15 | Logging | Consolidates framework verification results, target connection states, and API telemetry |
+| A.8.16 | Monitoring activities | Provides real-time and historical dashboards tracking key risk metrics and control adherence levels |
+| A.8.24 | Use of cryptography | Relational databases store sensitive credentials using AES-256 database-level encryption configurations |
+
+---
+
+## HIPAA Security Rule
+
+| Control | Requirement | Implementation Evidence |
+|---|---|---|
+| § 164.308(a)(1) | Security management process | Continuous automated controls monitoring provides regular compliance audits for risk evaluations |
+| § 164.312(b) | Audit controls | System log files maintain clear histories of all compliance scans, parameter changes, and target environments |
+| § 164.312(e)(1) | Transmission security | TLS enforcement prevents eavesdropping on dashboard visual data or compliance query execution |
+
+---
+
+## Control Summary
+
+| Framework | Controls Mapped |
+|---|---|
+| PCI DSS v4.0 | 4 |
+| SOX ITGC | 3 |
+| NIST SP 800-53 r5 | 5 |
+| ISO 27001:2022 | 4 |
+| HIPAA Security Rule | 3 |
+| **Total** | **19** |
+
+---
+
+*All controls verified on RHEL 10, Python 3.11+, and PostgreSQL.*
