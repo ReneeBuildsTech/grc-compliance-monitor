@@ -25,62 +25,62 @@ GRC P2 is an AI-powered PCI DSS compliance narrative generator that ingests AWS 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
 │                    AWS Config Drift Event                           │
-│           EventBridge rule · org-compliance-drift                  │
-│              source: aws.config · state: ENABLED                   │
+│           EventBridge rule · org-compliance-drift                   │
+│              source: aws.config · state: ENABLED                    │
 │                                                                     │
-│         PCI DSS Req 10.4.1.1 — automated audit log review         │
+│         PCI DSS Req 10.4.1.1 — automated audit log review           │
 └─────────────────────────────────┬───────────────────────────────────┘
                                   │ Config compliance change event
                                   ▼
 ┌─────────────────────────────────────────────────────────────────────┐
 │                      Lambda Ingestor                                │
-│         compliance-monitor-ingestor · python3.12 · 30s             │
-│         IAM role: compliance-monitor-lambda-role                   │
+│         compliance-monitor-ingestor · python3.12 · 30s              │
+│         IAM role: compliance-monitor-lambda-role                    │
 │                                                                     │
-│  Parses EventBridge payload ──► Writes finding JSON to S3          │
-│  source=compliance-monitor/year=/month=/uuid.json                  │
+│  Parses EventBridge payload ──► Writes finding JSON to S3           │
+│  source=compliance-monitor/year=/month=/uuid.json                   │
 └─────────────────────────────────┬───────────────────────────────────┘
                                   │ raw finding JSON
                                   ▼
 ┌─────────────────────────────────────────────────────────────────────┐
-│                         S3 Data Lake                               │
-│              org-siem-logs · shared with P3 + P4                  │
-│         source=compliance-monitor/ · partitioned by year/month     │
+│                         S3 Data Lake                                │
+│              org-siem-logs · shared with P3 + P4                    │
+│         source=compliance-monitor/ · partitioned by year/month      │
 └─────────────────────────────────┬───────────────────────────────────┘
                                   │ polled every 6h by cron_runner.py
                                   ▼
 ┌─────────────────────────────────────────────────────────────────────┐
 │                     monitor.py — AI Pipeline                        │
-│         ThreadPoolExecutor(max_workers=4) · Python 3.12            │
+│         ThreadPoolExecutor(max_workers=4) · Python 3.12             │
 │                                                                     │
-│  _sanitize_input() ──► <compliance_context> XML prompt ──► Bedrock │
-│  _parse_recommendation()   CRITICAL / HIGH / MEDIUM / LOW          │
-│  Guardrail (PII blocking)  QSA-ready risk narrative                │
+│  _sanitize_input() ──► <compliance_context> XML prompt ──► Bedrock  │
+│  _parse_recommendation()   CRITICAL / HIGH / MEDIUM / LOW           │
+│  Guardrail (PII blocking)  QSA-ready risk narrative                 │
 │                                                                     │
-│         PCI DSS Req 6.4.3 — script integrity via XML isolation     │
+│         PCI DSS Req 6.4.3 — script integrity via XML isolation      │
 └─────────────────────────────────┬───────────────────────────────────┘
                                   │ structured findings
                                   ▼
 ┌─────────────────────────────────────────────────────────────────────┐
 │                    SQLite Evidence Store                            │
-│   compliance_findings.db · compliance_findings + pipeline_runs     │
-│   Immutable · INSERT OR REPLACE · idempotent pipeline runs         │
+│   compliance_findings.db · compliance_findings + pipeline_runs      │
+│   Immutable · INSERT OR REPLACE · idempotent pipeline runs          │
 └──────────────────────┬──────────────────────┬───────────────────────┘
                        │                      │ CRITICAL findings
                        ▼                      ▼
 ┌─────────────────────────────┐  ┌────────────────────────────────────┐
-│   Flask Dashboard · :5002  │  │   Amazon SNS                       │
-│   GET / · /api/findings    │  │   okta-siem-alerts (shared P1-P4)  │
-│   /api/runs · /health      │  │   Email alert to operator          │
-│   30s auto-refresh         │  └────────────────────────────────────┘
-│   Risk badges: CRITICAL+   │
+│   Flask Dashboard · :5002   │  │   Amazon SNS                       │
+│   GET / · /api/findings     │  │   okta-siem-alerts (shared P1-P4)  │
+│   /api/runs · /health       │  │   Email alert to operator          │
+│   30s auto-refresh          │  └────────────────────────────────────┘
+│   Risk badges: CRITICAL+    │
 └─────────────────────────────┘
 
                       ▼ (cross-project)
 ┌─────────────────────────────────────────────────────────────────────┐
 │  Athena Cross-Join                                                  │
-│  GRC P2 compliance_findings ↔ P4 iam_audit_logs                   │
-│  Glue DB: okta_siem_db · workgroup: primary                        │
+│  GRC P2 compliance_findings ↔ P4 iam_audit_logs                     │
+│  Glue DB: okta_siem_db · workgroup: primary                         │
 └─────────────────────────────────────────────────────────────────────┘
 
 Compliance controls: PCI DSS v4.0 Req 6.4.3 · Req 10.4.1 · Req 10.4.1.1
