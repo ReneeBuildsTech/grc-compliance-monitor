@@ -2,18 +2,21 @@
 dashboard.py — Flask dashboard for compliance findings on port 5002.
 """
 import sys
-sys.path.insert(0, os.path.join(os.path.expanduser("~"), "grc-compliance-monitor"))
+import os
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(REPO_ROOT))
 
 import sqlite3
-import os
 from flask import Flask, jsonify, render_template_string
 from dotenv import load_dotenv
 
-load_dotenv(dotenv_path=os.path.join(os.path.expanduser("~"), "grc-compliance-monitor", ".env"))
+load_dotenv(dotenv_path=REPO_ROOT / ".env")
 
 app = Flask(__name__)
 FLASK_PORT = int(os.getenv("FLASK_PORT", 5002))
-DB_PATH = os.path.join(os.path.expanduser("~"), "grc-compliance-monitor", "db", "compliance_findings.db")
+DB_PATH = REPO_ROOT / "db" / "compliance_findings.db"
 
 
 def get_db():

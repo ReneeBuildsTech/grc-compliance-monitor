@@ -191,7 +191,7 @@ The initial `.gitignore` did not include `.env`, `*.db`, or `db/mock_findings_*.
 
 - Always run `git status` and review staged files before `git commit` on a public repo.
 - The `.env` values exposed in this incident (SNS ARN, guardrail ID, bucket name) are low-risk without accompanying AWS credentials. The IAM boundary is the actual security control.
-- Git history rewriting (`git filter-repo`) was evaluated and declined — the exposed values are configuration identifiers, not secrets. History rewriting on a new public repo with no collaborators carries no additional benefit relative to the residual risk.
+- **Correction (pre-public-release audit pass):** the original "declined history rewrite" assessment above reviewed `.env` only. It missed that `db/compliance_findings.db` (committed in the same initial commit) contains the real AWS account ID embedded in AI-generated risk narrative text and a `resource_id` field, and that a committed `monitor/__pycache__/*.pyc` file contains the real local username in compiled absolute-path string constants. Both are more than "configuration identifiers, not secrets" — the account ID in particular is exactly the kind of value this portfolio treats as sensitive elsewhere. History was subsequently purged via `git filter-repo` (see CHANGELOG's `[Unreleased]` section) once this was caught.
 
 ---
 

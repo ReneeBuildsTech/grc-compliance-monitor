@@ -7,6 +7,15 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- `dashboard.py` used `os.path` before `import os` — reproducible `NameError` on every startup. Fixed import order and replaced the `~/grc-compliance-monitor`-hardcoded path assumption (in `dashboard.py`, `monitor/monitor.py`, `scripts/cron_runner.py`) with paths resolved relative to each file's own location.
+- Rebuilt `lambda/ingestor.zip` — the real AWS account ID had been fixed in `ingestor.py`'s source but the packaged zip was never rebuilt, so the real value was still shipping in the tracked build artifact.
+- Purged the real AWS account ID and local username from git history via `git filter-repo` — INC-002 documented this exposure (a committed `.env`, `db/compliance_findings.db`, and a `.pyc` file, all in the initial commit) but its own assessment declined a history rewrite based on an incomplete review that missed the account ID appearing in the DB's AI-generated narrative text.
+- Bedrock Guardrail (`IAMAuditorGuardrail`) re-enabled on `invoke_model` — the original removal reason (empty text on full payloads, inherited from the same P4 finding) traced to the guardrail's now-already-removed topic policy, not the PII-blocking policy; retested against a realistic finding and via `trace='ENABLED'` inspection confirming the sensitive-information policy is actively applied, no regression of the original bug.
+- Corrected `compliance_findings` Glue-table claims in README/RUNBOOK.md — no such Glue table exists in this portfolio; findings live in local SQLite only. RUNBOOK's cross-join query is now explicitly marked not-currently-runnable rather than presented as ready to execute.
+- `_parse_recommendation()`'s RISK_LEVEL match is now anchored to the start of a line (`re.MULTILINE`) — README claimed "regex anchoring... filters LLM negation strings" but the original regex was a plain unanchored search, so a phrase like "...this would not be a RISK_LEVEL: CRITICAL finding..." inside the model's own NARRATIVE text could in principle be mismatched as the real field. Added a regression test for exactly this case.
+- Added `tests/test_monitor.py` — real pytest coverage for `_sanitize_input`, `_build_prompt`, and `_parse_recommendation`, including the anchoring fix above (13 tests). Previously referenced in the repo-structure tree but never existed.
+
 ---
 
 ## [1.0.0] — 2026-06-22
@@ -42,6 +51,6 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Security
 - `.env` gitignored — no credentials in source control; `.env.example` contains placeholders only
-- Account ID scrubbed from all Python source files before public push
+- Account ID scrubbed from all Python source files before public push (later found incomplete — see [Unreleased]: the packaged Lambda zip and git history still had it, both fixed)
 - `venv/` removed from git tracking — packages are not source artifacts; `requirements.txt` is the reproducible install specification
 - Lambda resource policy scoped to EventBridge rule ARN only — `events.amazonaws.com` principal with `ArnLike` condition on `org-compliance-drift` rule

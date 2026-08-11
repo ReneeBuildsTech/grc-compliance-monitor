@@ -8,10 +8,12 @@ import json
 import os
 import datetime
 import sys
+from pathlib import Path
 
-sys.path.insert(0, os.path.join(os.path.expanduser("~"), "grc-compliance-monitor"))
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT))
 from dotenv import load_dotenv
-load_dotenv(dotenv_path=os.path.join(os.path.expanduser("~"), "grc-compliance-monitor", ".env"))
+load_dotenv(dotenv_path=REPO_ROOT / ".env")
 
 from monitor.monitor import run_monitor
 

@@ -11,15 +11,17 @@ import sqlite3
 import uuid
 import datetime
 import time
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dotenv import load_dotenv
 
-load_dotenv(dotenv_path=os.path.join(os.path.expanduser("~"), "grc-compliance-monitor", ".env"))
+REPO_ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(dotenv_path=REPO_ROOT / ".env")
 
 AWS_REGION = os.getenv("AWS_REGION", "us-east-1")
 BEDROCK_MODEL_ID = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-sonnet-4-6")
 SNS_TOPIC_ARN = os.getenv("SNS_TOPIC_ARN")
-DB_PATH = os.path.join(os.path.expanduser("~"), "grc-compliance-monitor", "db", "compliance_findings.db")
+DB_PATH = REPO_ROOT / "db" / "compliance_findings.db"
 
 bedrock = boto3.client("bedrock-runtime", region_name=AWS_REGION)
 sns = boto3.client("sns", region_name=AWS_REGION)
@@ -55,8 +57,15 @@ RECOMMENDATION: [Specific remediation action]"""
 
 
 def _parse_recommendation(response_text: str) -> dict:
-    """Extract structured fields from Bedrock response via regex."""
-    risk_match = re.search(r"RISK_LEVEL:\s*(CRITICAL|HIGH|MEDIUM|LOW)", response_text)
+    """
+    Extract structured fields from Bedrock response via regex.
+    RISK_LEVEL is anchored to the start of a line (re.MULTILINE) so a stray
+    "RISK_LEVEL: CRITICAL"-shaped phrase embedded later in free-form
+    NARRATIVE/RECOMMENDATION text (e.g. "...this would not be a
+    RISK_LEVEL: CRITICAL finding...") can't be mismatched as the real
+    field -- only the model's actual structured field line matches.
+    """
+    risk_match = re.search(r"^RISK_LEVEL:\s*(CRITICAL|HIGH|MEDIUM|LOW)", response_text, re.MULTILINE)
     narrative_match = re.search(r"NARRATIVE:\s*(.+?)(?=RECOMMENDATION:|$)", response_text, re.DOTALL)
     rec_match = re.search(r"RECOMMENDATION:\s*(.+?)$", response_text, re.DOTALL)
 
@@ -75,8 +84,29 @@ def _invoke_bedrock(finding: dict) -> dict:
         "max_tokens": 1000,
         "messages": [{"role": "user", "content": prompt}]
     })
-    response = bedrock.invoke_model(modelId=BEDROCK_MODEL_ID, body=body)
+
+    invoke_kwargs = {"modelId": BEDROCK_MODEL_ID, "body": body}
+    guardrail_id = os.getenv("GUARDRAIL_ID")
+    if guardrail_id and guardrail_id != "your-bedrock-guardrail-id":
+        invoke_kwargs["guardrailIdentifier"] = guardrail_id
+        invoke_kwargs["guardrailVersion"] = os.getenv("GUARDRAIL_VERSION", "DRAFT")
+
+    response = bedrock.invoke_model(**invoke_kwargs)
     response_body = json.loads(response["body"].read())
+
+    if response_body.get("amazon-bedrock-guardrailAction") == "INTERVENED":
+        parsed = {
+            "risk_level": "UNKNOWN",
+            "ai_narrative": "Bedrock Guardrail intervened on this response — see AWS console for details.",
+            "recommendation": "",
+        }
+        parsed["config_rule"] = finding.get("config_rule", "unknown")
+        parsed["resource_id"] = finding.get("resource_id", "")
+        parsed["resource_type"] = finding.get("resource_type", "")
+        parsed["compliance_type"] = finding.get("compliance_type", "")
+        parsed["raw_finding"] = json.dumps(finding)
+        return parsed
+
     text = response_body["content"][0]["text"]
     parsed = _parse_recommendation(text)
     parsed["config_rule"] = finding.get("config_rule", "unknown")
@@ -160,7 +190,7 @@ def run_monitor(findings: list, mock: bool = False) -> dict:
 if __name__ == "__main__":
     import sys
     mock = "--mock" in sys.argv
-    findings_path = os.path.join(os.path.expanduser("~"), "grc-compliance-monitor", "db")
+    findings_path = str(REPO_ROOT / "db")
     import glob
     files = sorted(glob.glob(f"{findings_path}/mock_findings_*.json"))
     if not files:

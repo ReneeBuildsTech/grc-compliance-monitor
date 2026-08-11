@@ -120,7 +120,7 @@ If Bedrock inference fails for any finding, the `ThreadPoolExecutor` future catc
 
 ### Guardrail
 
-Bedrock Guardrail `IAMAuditorGuardrail` (PII blocking only) is available at `GUARDRAIL_ID` in `.env`. The guardrail is not applied at `invoke_model` level — see Known Limitations. `_sanitize_input()` is the current prompt injection mitigation.
+Bedrock Guardrail `IAMAuditorGuardrail` (PII blocking only) is available at `GUARDRAIL_ID` in `.env` and is now applied at the `invoke_model` level (see CHANGELOG) — the original "silently empty responses" issue was traced to a now-removed topic policy on the guardrail itself, not the PII-blocking policy; retested and confirmed active via `trace='ENABLED'` inspection. `_sanitize_input()` remains the prompt injection mitigation.
 
 ---
 

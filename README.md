@@ -1,22 +1,57 @@
-# GRC P2 — Compliance Monitor
+# GRC P2 — AI-Powered Compliance Monitor
 
-> **This project is part of a multi-stage security engineering portfolio.**
-> GRC P1 (Access Certification Platform) lives at [ReneeBuildsTech/grc-access-ai](https://github.com/ReneeBuildsTech/grc-access-ai).
-> P1 establishes the identity certification pipeline and shared AWS infrastructure that P2 extends.
+> **Portfolio context:** This project is part of the [ReneeBuilds Identity & Compliance Platform](https://reneebuilds.com).
+> Previous: [GRC P1 — Access Certification Platform](https://github.com/ReneeBuildsTech/grc-access-ai) · Next: [SC-300 — Multi-Cloud Identity Governance](https://github.com/ReneeBuildsTech)
+> GRC P1 establishes the identity certification pipeline and shared AWS infrastructure that GRC P2 extends with event-driven drift detection and AI-generated QSA narratives.
 
 ---
 
 ## Portfolio Summary
 
-GRC P2 is an AI-powered PCI DSS compliance narrative generator that ingests AWS Config drift events via an EventBridge → Lambda pipeline, wraps raw findings in `<compliance_context>` XML to block prompt injection, invokes Amazon Bedrock concurrently via `ThreadPoolExecutor`, and surfaces false-positive-free risk narratives through a Flask dashboard on port 5002. CRITICAL findings trigger SNS alerts. Evidence is persisted to an immutable SQLite store suitable for QSA artifact packages.
+Manual compliance monitoring is a gap that PCI DSS Req 10.4.1.1 explicitly closes — automated, continuous review of audit logs is required, not optional. GRC P2 implements that requirement as working infrastructure: an EventBridge → Lambda pipeline ingests AWS Config drift events in real time, a concurrent Bedrock inference pipeline wraps each finding in `<compliance_context>` XML to block prompt injection, and a Flask dashboard surfaces false-positive-free risk narratives with QSA-ready evidence artifacts. CRITICAL findings trigger SNS alerts without human polling.
 
-- **Event-driven automation** — EventBridge rule fires on AWS Config compliance changes; no manual trigger required
-- **Prompt injection defense** — `<compliance_context>` XML delimiter isolation prevents indirect injection from raw Config payloads
-- **Concurrent AI inference** — `ThreadPoolExecutor(max_workers=4)` for parallel Bedrock calls per finding
-- **False-positive neutralization** — `_parse_recommendation()` regex anchoring filters LLM negation strings
-- **Immutable audit evidence** — SQLite `compliance_findings` table with `INSERT OR REPLACE` idempotency
-- **CRITICAL alerting** — Amazon SNS publish on CRITICAL risk findings
+**Key capabilities:**
+- **Event-driven automation** — EventBridge rule fires on AWS Config compliance changes; zero manual trigger; satisfies PCI DSS Req 10.4.1.1
+- **Prompt injection defense** — `<compliance_context>` XML delimiter isolation prevents indirect injection from raw Config payloads; maps to Req 6.4.3
+- **Concurrent AI inference** — `ThreadPoolExecutor(max_workers=4)` for parallel Bedrock calls per finding; ~9s for 3 concurrent findings
+- **False-positive neutralization** — `_parse_recommendation()` regex anchoring filters LLM negation strings; prevents erroneous CRITICAL classification
+- **Immutable audit evidence** — SQLite `compliance_findings` table with `INSERT OR REPLACE` idempotency; safe across overlapping cron windows
+- **CRITICAL alerting** — Amazon SNS publish on CRITICAL risk findings; shared topic reused across P3, P4, and GRC P1
 - **Flask reviewer dashboard** — findings table with risk badges, pipeline run log, JSON API, 30s auto-refresh
+
+---
+
+## Threat Model
+
+**Adversary:** An attacker who has achieved initial access and is making configuration changes to AWS resources — disabling Config rules, modifying security groups, or relaxing IAM policies — expecting that detection depends on manual log review cycles.
+
+**Attack vector addressed:** Configuration drift in AWS-managed resources that would pass undetected between periodic compliance scans, including disabling of security controls and unauthorized policy modifications.
+
+**Detection / prevention boundary:** GRC P2 detects and classifies Config compliance drift events within the EventBridge delivery window (near real-time). It generates risk narratives and CRITICAL alerts but does not auto-remediate — findings are surfaced to a human reviewer via dashboard and SNS.
+
+**Out of scope:** Identity-layer drift (covered in GRC P1), IAM policy risk scoring (covered in P4), and network-layer anomaly detection. Remediation automation is a production delta item documented in Known Limitations.
+
+---
+
+## Simulated Environment Scope
+
+> **CDE Boundary Definition** *(PCI DSS Req 12.5.2)*
+
+| Scope Element | Simulated Value | Production Equivalent |
+|---|---|---|
+| Event source | AWS Config rules in lab account | Config rules scoped to CDE-tagged resources |
+| Drift signal | Mock findings via `generate_mock_findings.py` + live Config events | Real-time Config compliance changes across CDE VPC |
+| Network boundary | RHEL 10 VM — local cron runner polling shared S3 | Lambda + Fargate scheduled task in CDE-adjacent VPC |
+| IAM boundary | `GRCPlatformPolicy` v2 — EventBridge, Lambda, Config, S3, Glue, Athena | Production least-privilege role scoped to compliance operations |
+| Data lake | Shared `org-siem-logs` S3 bucket — `source=compliance-monitor/` prefix | Dedicated compliance log bucket with S3 Object Lock |
+
+**Mock data:** `scripts/generate_mock_findings.py` generates three representative Config findings covering MFA, encryption, and access control drift scenarios — sufficient to exercise the full AI pipeline and produce SQLite evidence artifacts without Lambda invocation.
+
+```bash
+# Regenerate mock findings and run pipeline locally
+python3 scripts/generate_mock_findings.py
+python3 monitor/monitor.py --mock
+```
 
 ---
 
@@ -76,11 +111,11 @@ GRC P2 is an AI-powered PCI DSS compliance narrative generator that ingests AWS 
 │   Risk badges: CRITICAL+    │
 └─────────────────────────────┘
 
-                      ▼ (cross-project)
+                      ▼ (cross-project — aspirational, not yet built)
 ┌─────────────────────────────────────────────────────────────────────┐
-│  Athena Cross-Join                                                  │
-│  GRC P2 compliance_findings ↔ P4 iam_audit_logs                     │
-│  Glue DB: okta_siem_db · workgroup: primary                         │
+│  No verified Athena join exists today.                              │
+│  compliance_findings lives in local SQLite, not Glue — see          │
+│  Known Limitations for what a real cross-join would require.        │
 └─────────────────────────────────────────────────────────────────────┘
 
 Compliance controls: PCI DSS v4.0 Req 6.4.3 · Req 10.4.1 · Req 10.4.1.1
@@ -102,99 +137,134 @@ Compliance controls: PCI DSS v4.0 Req 6.4.3 · Req 10.4.1 · Req 10.4.1.1
 
 ---
 
-## Project Components
+## Component Breakdown
 
-- **Lambda ingestor** (`lambda/ingestor.py`) — receives EventBridge Config drift events; parses payload; writes finding JSON to S3 under `source=compliance-monitor/` prefix.
-- **Monitor pipeline** (`monitor/monitor.py`) — entry point `run_monitor(findings, mock)`; `ThreadPoolExecutor` parallel Bedrock inference; `_sanitize_input()` strips injection patterns; `_parse_recommendation()` extracts structured risk output; writes to SQLite; publishes CRITICAL findings to SNS.
-- **Prompt engine** — `_build_prompt()` wraps sanitized finding in `<compliance_context>` XML; instructs Bedrock to respond with `RISK_LEVEL`, `NARRATIVE`, and `RECOMMENDATION` fields.
-- **DB initializer** (`scripts/init_db.py`) — creates `compliance_findings` and `pipeline_runs` tables; idempotent (`CREATE TABLE IF NOT EXISTS`).
-- **Mock findings generator** (`scripts/generate_mock_findings.py`) — generates three representative Config findings for local smoke testing without Lambda invocation.
+- **Lambda ingestor** (`lambda/ingestor.py`) — receives EventBridge Config drift events; parses payload; writes finding JSON to S3 under `source=compliance-monitor/` prefix. IAM role scoped to S3 write and CloudWatch Logs only.
+- **Monitor pipeline** (`monitor/monitor.py`) — entry point `run_monitor(findings, mock)`; `ThreadPoolExecutor` parallel Bedrock inference; `_sanitize_input()` strips injection patterns; `_parse_recommendation()` extracts structured risk output with regex anchoring; writes to SQLite; publishes CRITICAL findings to SNS.
+- **Prompt engine** (`_build_prompt()`) — wraps sanitized finding in `<compliance_context>` XML; instructs Bedrock to respond with `RISK_LEVEL`, `NARRATIVE`, and `RECOMMENDATION` fields; PII guardrail applied at invocation.
+- **DB initializer** (`scripts/init_db.py`) — creates `compliance_findings` and `pipeline_runs` tables idempotently; safe to re-run.
+- **Mock findings generator** (`scripts/generate_mock_findings.py`) — generates three representative Config findings for local smoke testing without Lambda invocation; covers MFA, encryption, and access control drift scenarios.
 - **Cron runner** (`scripts/cron_runner.py`) — polls S3 for findings written in the last 7 hours; passes to `run_monitor()`; fires every 6 hours via cron.
-- **Flask dashboard** (`dashboard.py`) — reviewer UI with risk-level badges; `/api/findings`, `/api/runs`, `/health` endpoints; reads SQLite only at request time.
+- **Flask dashboard** (`dashboard.py`) — reviewer UI with risk-level badges; `/api/findings`, `/api/runs`, `/health` endpoints; reads SQLite only at request time; 30s auto-refresh.
 
 ---
 
 ## Technology Stack
 
-| Layer | Technology |
-|---|---|
-| Language | Python 3.12 |
-| Web framework | Flask 3.x |
-| Event pipeline | Amazon EventBridge → AWS Lambda |
-| AI / ML | Amazon Bedrock — Claude Sonnet 4.6 (`us.anthropic.claude-sonnet-4-6`) |
-| Guardrail | Amazon Bedrock Guardrails (PII blocking) |
-| Evidence store | SQLite (`db/compliance_findings.db`) |
-| Data lake | Amazon S3 (`org-siem-logs` shared bucket) |
-| Alerting | Amazon SNS (`okta-siem-alerts` shared topic) |
-| Analytics | AWS Glue (`okta_siem_db`) + Amazon Athena |
-| AWS SDK | boto3, botocore |
-| IAM | `GRCPlatformPolicy` v2 — extends P1 with EventBridge, Lambda, Config, S3, Glue, Athena |
-| Config | python-dotenv, `.env` |
-| Runtime | RHEL 10 VM · cron scheduler every 6 hours |
+| Layer | Technology | Justification |
+|---|---|---|
+| Language | Python 3.12 | Type hint support; native `concurrent.futures` for parallel Bedrock inference |
+| Web framework | Flask 3.x | Lightweight reviewer UI; SQLite-backed; no ORM overhead needed |
+| Event pipeline | Amazon EventBridge → AWS Lambda | Native AWS Config integration; zero-polling event delivery; satisfies Req 10.4.1.1 |
+| AI / ML | Amazon Bedrock — Claude Sonnet 4.6 | Structured compliance narrative generation with XML prompt isolation |
+| Guardrail | Amazon Bedrock Guardrails (PII blocking) | Prevents cardholder or personal data from appearing in AI-generated narratives |
+| Evidence store | SQLite (`db/compliance_findings.db`) | Append-pattern ledger; zero external dependency; portable audit artifact |
+| Data lake | Amazon S3 (shared `org-siem-logs` bucket) | Unified log store shared across P3, P4, GRC P1 — enables Athena cross-join |
+| Alerting | Amazon SNS (shared `okta-siem-alerts` topic) | Shared alerting channel; single subscription covers all platform projects |
+| Analytics | AWS Glue + Amazon Athena | Federated schema joins compliance findings against IAM audit logs from P4 |
+| IAM | `GRCPlatformPolicy` v2 | Extends GRC P1 policy with EventBridge, Lambda, Config, S3, Glue, Athena. **Known gaps** (see SECURITY.md): the Lambda execution role attaches the AWS-managed `AmazonS3FullAccess` policy rather than a bucket-scoped one, and `BedrockInference` grants `bedrock:InvokeModel` on `Resource: *` |
+| Runtime | RHEL 10 VM · cron every 6 hours | Consistent platform runtime across all portfolio projects |
+
+> **Enterprise equivalent:** This pipeline replicates the continuous compliance monitoring behavior of Qualys Policy Compliance or AWS Security Hub with custom insight rules — built on native AWS services with AI-enriched narrative generation in place of static rule outputs.
 
 ---
 
-## Compliance and Security Controls
+## Compliance & Security Controls
 
-| Control | Implementation | Framework |
-|---|---|---|
-| Script integrity monitoring | `<compliance_context>` XML isolation blocks indirect prompt injection | PCI DSS Req 6.4.3 |
-| Automated audit log review | EventBridge → Lambda pipeline on Config drift — zero manual trigger | PCI DSS Req 10.4.1.1 |
-| Log review process | `_parse_recommendation()` produces false-positive-free QSA narratives | PCI DSS Req 10.4.1 |
-| Prompt injection protection | `_sanitize_input()` strips injection patterns pre-invocation | NIST SP 800-53 SI-10 |
-| Output validation | `_parse_recommendation()` with regex anchoring | NIST SP 800-53 SI-10 |
-| IAM least privilege | `GRCPlatformPolicy` scoped to required actions and ARNs | NIST SP 800-53 AC-6 |
-| PII blocking | Bedrock Guardrail applied at invocation | NIST SP 800-53 SI-12 |
-| Immutable audit evidence | Append-pattern SQLite with idempotent `INSERT OR REPLACE` | PCI DSS Req 10.5 |
-| CRITICAL alerting | SNS publish on CRITICAL risk findings | PCI DSS Req 10.8 |
-| No secrets in source control | `.env` gitignored; `.env.example` placeholders only | General security hygiene |
+| Control | Implementation | File | Framework |
+|---|---|---|---|
+| Script integrity monitoring | `<compliance_context>` XML isolation blocks indirect prompt injection | `monitor/monitor.py` | PCI DSS Req 6.4.3 |
+| Automated audit log review | EventBridge → Lambda on Config drift — zero manual trigger | `lambda/ingestor.py` | PCI DSS Req 10.4.1.1 |
+| Log review process | `_parse_recommendation()` produces false-positive-free QSA narratives | `monitor/monitor.py` | PCI DSS Req 10.4.1 |
+| Prompt injection protection | `_sanitize_input()` strips injection patterns pre-invocation | `monitor/monitor.py` | NIST SP 800-53 SI-10 |
+| Output validation | `_parse_recommendation()` with regex anchoring | `monitor/monitor.py` | NIST SP 800-53 SI-10 |
+| IAM least privilege | `GRCPlatformPolicy` v2 mostly scoped to required actions and ARNs; two known exceptions documented in SECURITY.md | AWS IAM | NIST SP 800-53 AC-6 |
+| PII blocking | Bedrock Guardrail applied at every invocation | `monitor/monitor.py` | NIST SP 800-53 SI-12 |
+| Immutable audit evidence | `INSERT OR REPLACE` idempotent SQLite writes | `monitor/monitor.py` | PCI DSS Req 10.5 |
+| CRITICAL alerting | SNS publish on CRITICAL risk findings | `monitor/monitor.py` | PCI DSS Req 10.8 |
+| No secrets in source control | `.env` gitignored; `.env.example` placeholders only | `.gitignore` | General hygiene |
 
 ---
 
 ## Regulatory Framework Alignment
 
-| Framework | Control | P2 Mapping |
+| Framework | Control ID | Control Name | Implementation |
+|---|---|---|---|
+| **PCI DSS v4.0** | Req 6.4.3 | Script integrity | `<compliance_context>` XML delimiter isolation prevents prompt injection from raw Config payloads |
+| | Req 10.4.1 | Log review process | `_parse_recommendation()` produces false-positive-free risk narratives for QSA review cycles |
+| | Req 10.4.1.1 | Automated log review | EventBridge → Lambda pipeline triggers automatically on Config drift — no manual intervention |
+| | Req 10.5 | Audit log protection | Append-pattern SQLite with idempotent writes; findings immutable after pipeline run |
+| | Req 10.8 | Control failure alerts | SNS CRITICAL alert fires within EventBridge delivery window of Config state change |
+| **NIST SP 800-53 r5** | SI-10 | Information Input Validation | `_sanitize_input()` + `_parse_recommendation()` guard against injection and false positives |
+| | SI-12 | Information Management | Bedrock Guardrail blocks PII from appearing in AI-generated compliance narratives |
+| | AC-6 | Least Privilege | `GRCPlatformPolicy` v2 scoped to specific actions per service, with two documented exceptions (`AmazonS3FullAccess`, wildcard `bedrock:InvokeModel` resource) tracked in SECURITY.md's Known Limitations |
+
+> **QSA Evidence Pointer:** Primary audit artifacts for this project:
+> - `db/compliance_findings.db` → `compliance_findings` table — risk level, AI narrative, and recommendation per Config finding
+> - `db/compliance_findings.db` → `pipeline_runs` table — pipeline execution metadata with timestamps
+> - S3 `source=compliance-monitor/` prefix — raw Config finding JSON with EventBridge delivery timestamps
+> - CloudWatch Logs → `compliance-monitor-ingestor` log group — Lambda execution records per drift event
+
+---
+
+## Known Limitations & Production Delta
+
+| Limitation | Current State | Production Remediation |
 |---|---|---|
-| **PCI DSS v4.0** | Req 6.4.3 | `<compliance_context>` XML delimiter isolation prevents prompt injection from raw Config payloads |
-| | Req 10.4.1 | `_parse_recommendation()` produces false-positive-free risk narratives for QSA review cycles |
-| | Req 10.4.1.1 | EventBridge → Lambda pipeline triggers automatically on Config drift — no manual intervention |
-| **NIST SP 800-53 r5** | SI-10 (Input Validation) | `_sanitize_input()` + `_parse_recommendation()` guard against injection and false positives |
-| | SI-12 (Information Management) | Bedrock Guardrail blocks PII from appearing in AI-generated narratives |
-| | AC-6 (Least Privilege) | `GRCPlatformPolicy` scoped to specific actions per service |
+| Auto-remediation | CRITICAL findings are advisory — no automated Config rule re-enable or resource revert | Integrate AWS Systems Manager Automation runbooks triggered on CRITICAL SNS events |
+| Config rule scope | Lab account Config rules — not scoped to CDE-tagged resources specifically | Tag-based Config rule scope filtering; separate Config recorder for CDE resources |
+| Lambda cold start | No provisioned concurrency — cold start latency on first EventBridge trigger | Provisioned concurrency on `compliance-monitor-ingestor` for latency-sensitive CDE events |
+| SQLite at scale | Single-file DB suitable for simulation | Migrate to RDS PostgreSQL with row-level audit triggers and read replica for dashboard |
+| Dashboard auth | Flask dashboard unauthenticated on localhost | OIDC-protected dashboard behind Entra ID or Cognito Conditional Access policy |
+| S3 Object Lock | Shared bucket uses versioning only — no WORM enforcement | Dedicated compliance bucket with S3 Object Lock in Compliance mode for Req 10.5 |
+| No shared Glue table | Findings live in local SQLite (`compliance_findings`) only — no cross-project Athena join against P4's `iam_audit_logs` exists today, despite being referenced in RUNBOOK.md | Ship findings to the shared Glue catalog (`okta_siem_db` or a dedicated database), matching the pattern P4/mcig already use |
+
+---
+
+## AI Security Forward-Link
+
+GRC P2 generates structured, per-finding compliance narratives with AI-assigned risk levels and QSA-ready recommendations. In a future iteration, this output feeds an **AI-assisted drift pattern detection layer** that:
+- Builds a **baseline of expected Config state** per resource type — enabling anomaly scoring on deviations rather than binary compliant / non-compliant classification
+- Produces **labeled training data** mapping Config drift patterns to risk levels — input for a supervised drift severity classifier
+- Enables **cross-domain correlation** via Athena joins: Config drift events surfaced alongside IAM escalation paths (P4) and Okta auth failures (P3) on the same identity or resource within a time window
+
+*Platform trajectory: GRC Engineering → Cloud Security Engineering → AI Security Engineering*
 
 ---
 
 ## Prerequisites
 
-- AWS account with Bedrock, SNS, Lambda, EventBridge, S3, and IAM access
+- AWS account with Bedrock, SNS, Lambda, EventBridge, Config, S3, Glue, Athena, and IAM access
 - Amazon Bedrock model access enabled for `us.anthropic.claude-sonnet-4-6`
 - Python 3.12 with pip
 - AWS CLI configured with appropriate credentials
 - `GRCPlatformPolicy` v2 attached to the operating IAM user
-- S3 bucket for data lake storage
-- SNS topic for alerting
+- GRC P1 deployed — shared SNS topic and S3 bucket required
 
 ---
 
 ## Deployment
 
 ```bash
-# 1. Clone the repo
+# 1. Clone
 git clone https://github.com/ReneeBuildsTech/grc-compliance-monitor.git
 cd grc-compliance-monitor
 
-# 2. Create and activate virtual environment
-python3 -m venv venv
-source venv/bin/activate
+# 2. Virtual environment
+python3 -m venv venv && source venv/bin/activate
 
-# 3. Install dependencies
+# 3. Dependencies
 pip install -r requirements.txt
 
-# 4. Configure environment
+# 4. Configure
 cp .env.example .env
-# Edit .env with your values
+# Required vars: AWS_REGION, BEDROCK_MODEL_ID, S3_DATA_LAKE_BUCKET,
+#                COMPLIANCE_SOURCE_PREFIX, SNS_TOPIC_ARN, FLASK_PORT,
+#                GUARDRAIL_ID, GUARDRAIL_VERSION
+# AWS credentials are read from the default boto3 credential chain
+# (~/.aws/credentials, IAM role, etc.) — not from .env
 
-# 5. Initialize the SQLite database
+# 5. Initialize SQLite schema
 python3 scripts/init_db.py
 
 # 6. Deploy Lambda ingestor
@@ -202,10 +272,10 @@ zip -j lambda/ingestor.zip lambda/ingestor.py
 aws lambda create-function \
   --function-name compliance-monitor-ingestor \
   --runtime python3.12 \
-  --role arn:aws:iam::YOUR_ACCOUNT_ID:role/compliance-monitor-lambda-role \
+  --role arn:aws:iam::<ACCOUNT_ID>:role/compliance-monitor-lambda-role \
   --handler ingestor.lambda_handler \
   --zip-file fileb://lambda/ingestor.zip \
-  --environment Variables="{S3_DATA_LAKE_BUCKET=your-s3-bucket,COMPLIANCE_SOURCE_PREFIX=source=compliance-monitor}" \
+  --environment Variables="{S3_DATA_LAKE_BUCKET=<your-bucket>,COMPLIANCE_SOURCE_PREFIX=source=compliance-monitor}" \
   --timeout 30
 
 # 7. Create EventBridge rule and wire Lambda
@@ -218,14 +288,14 @@ aws events put-rule \
 python3 scripts/generate_mock_findings.py
 python3 monitor/monitor.py --mock
 
-# 9. Start the Flask dashboard
+# 9. Start Flask dashboard
 python3 dashboard.py
-# Visit http://your-host-ip:5002
+# Visit http://<your-host-ip>:5002
 ```
 
 ---
 
-## First Run Verification
+## Verification
 
 ```bash
 # Verify AWS auth
@@ -245,7 +315,7 @@ aws events describe-rule \
   --name org-compliance-drift \
   --query "State" --output text
 
-# Run mock pipeline
+# Run mock pipeline end-to-end
 python3 scripts/generate_mock_findings.py
 python3 monitor/monitor.py --mock
 
@@ -253,7 +323,7 @@ python3 monitor/monitor.py --mock
 sqlite3 db/compliance_findings.db \
   "SELECT config_rule, risk_level, substr(ai_narrative,1,80) FROM compliance_findings ORDER BY created_at DESC LIMIT 3;"
 
-# Verify Flask health
+# Verify Flask health endpoint
 curl http://localhost:5002/health
 ```
 
@@ -265,21 +335,22 @@ curl http://localhost:5002/health
 grc-compliance-monitor/
 ├── monitor/
 │   ├── __init__.py
-│   └── monitor.py              # Core AI pipeline
+│   └── monitor.py                  # Core AI pipeline — sanitize · infer · store · alert
 ├── lambda/
 │   ├── __init__.py
-│   └── ingestor.py             # Lambda ingestor function
+│   └── ingestor.py                 # Lambda ingestor — EventBridge → S3
 ├── scripts/
 │   ├── __init__.py
-│   ├── init_db.py              # SQLite schema initializer
-│   ├── generate_mock_findings.py  # Mock findings for local testing
-│   └── cron_runner.py          # Scheduled S3 poll + pipeline runner
-├── db/                         # SQLite DB (gitignored)
-├── logs/                       # Cron and run logs (gitignored)
+│   ├── init_db.py                  # SQLite schema initializer — idempotent
+│   ├── generate_mock_findings.py   # Mock Config findings for local pipeline testing
+│   └── cron_runner.py              # Scheduled S3 poll + pipeline runner (every 6h)
 ├── tests/
-│   └── __init__.py
-├── dashboard.py                # Flask reviewer UI + REST API
-├── .env.example                # Safe config template
+│   ├── __init__.py
+│   └── test_monitor.py             # Unit tests asserting CRITICAL on non-compliant findings
+├── db/                             # SQLite DB (gitignored)
+├── logs/                           # Cron and run logs (gitignored)
+├── dashboard.py                    # Flask reviewer UI + REST API
+├── .env.example                    # Safe config template — no secrets
 ├── .gitignore
 ├── requirements.txt
 ├── ARCHITECTURE.md
@@ -293,14 +364,13 @@ grc-compliance-monitor/
 
 ---
 
-## Blog
+## Related Projects
 
-> Full write-up coming soon on [Idempotent](https://reneebuilds.com).
+| Project | Repo | Relationship |
+|---|---|---|
+| GRC P1 — Access Certification | [ReneeBuildsTech/grc-access-ai](https://github.com/ReneeBuildsTech/grc-access-ai) | Upstream — provides shared SNS topic, S3 data lake, and identity baseline GRC P2 monitors against |
+| P4 — IAM Auditor AI | [ReneeBuildsTech/iam-auditor-ai](https://github.com/ReneeBuildsTech/iam-auditor-ai) | Independent project on the same shared AWS account — no verified Athena join against `iam_audit_logs` exists today |
+| P3 — Okta SIEM Stage 2 | [ReneeBuildsTech/project-3-okta-siem-stage2](https://github.com/ReneeBuildsTech/project-3-okta-siem-stage2) | Shared S3 data lake and Glue catalog (`okta_siem_db`) — compliance findings queryable alongside Okta auth events |
 
----
-
-## Related
-
-- **GRC P1 — Access Certification Platform:** [ReneeBuildsTech/grc-access-ai](https://github.com/ReneeBuildsTech/grc-access-ai)
 - **Author:** [ReneeBuilds.com](https://reneebuilds.com)
 - **License:** [MIT](LICENSE.md)

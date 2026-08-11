@@ -288,9 +288,11 @@ git ls-files .gitignore
 
 ---
 
-## Athena Cross-Join Query (P2 + P4)
+## Athena Cross-Join Query (P2 + P4) — not currently runnable
 
-Run from the AWS Console or CLI using workgroup `primary`:
+This repo's compliance findings live in a local SQLite table (`compliance_findings` in `db/compliance_findings.db`) — there is no Glue table by that name in `okta_siem_db` or anywhere else in this portfolio, so the query below **cannot run as written**. Verified ground truth as of this writing: `okta_siem_db` contains exactly `iam_audit_logs`, `mcig_governance_findings`, `okta_siem_logs`.
+
+Building a real cross-join would require first shipping this repo's findings to the shared Glue catalog (see README's Known Limitations), at which point a query in this shape would become possible:
 
 ```sql
 SELECT
@@ -302,7 +304,7 @@ SELECT
   ial.risk_score,
   ial.severity
 FROM
-  "okta_siem_db"."compliance_findings" cf
+  "okta_siem_db"."compliance_findings" cf  -- does not exist yet
 JOIN
   "okta_siem_db"."iam_audit_logs" ial
   ON cf.resource_id = ial.resource_id
@@ -312,5 +314,3 @@ ORDER BY
   cf.created_at DESC
 LIMIT 50;
 ```
-
-> **Note:** `compliance_findings` Glue table must be created in `okta_siem_db` before this query runs. The `iam_audit_logs` table was added in P4.

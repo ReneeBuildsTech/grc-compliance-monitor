@@ -1,7 +1,7 @@
 # Compliance Mapping — GRC Compliance Monitor
-## Automated Controls Verification · Python · SQL · Dashboard Reports · Audit Logging
+## AWS Config · EventBridge · AWS Lambda · Amazon Bedrock (with Guardrail) · SQLite · SNS
 
-This document maps the GRC Compliance Monitor project to industry compliance frameworks. This application serves as a centralized compliance monitoring platform, executing structured policy assessments, validating security configurations, and aggregating audit-ready telemetry.
+This document maps the compliance controls actually implemented in this repo to their corresponding requirement across industry compliance frameworks. Every row below maps to something that genuinely exists in `lambda/ingestor.py`, `monitor/monitor.py`, or `scripts/cron_runner.py` — no aspirational or unimplemented capability is represented here. This tool monitors AWS Config compliance drift and generates AI risk narratives; it does not automatically remediate anything, does not use PostgreSQL, and has no RBAC/admin-console layer — see "What this tool explicitly does not do" below.
 
 ---
 
@@ -9,10 +9,11 @@ This document maps the GRC Compliance Monitor project to industry compliance fra
 
 | Control ID | Requirement | Implementation Evidence |
 |---|---|---|
-| Req 10.2.1 | Audit logs capture all access to system components | The compliance monitor aggregates execution records, system access logs, and framework compliance status events |
-| Req 10.3.2 | Audit logs are protected from destruction and unauthorized modifications | Monitoring database entries write with structural integrity constraints; records are archived to append-only structures |
-| Req 10.5.1 | Retain audit log history for at least 12 months | Storage retention policies ensure raw compliance telemetry and execution trends are retained for audit validation |
-| Req 12.3.3 | All cryptographic keys and certificates are documented and in use | Integrations run exclusively over encrypted interfaces; TLS configurations are continuously validated by monitor probes |
+| Req 6.4.3 | Payment page scripts are managed to protect against malicious changes | `<compliance_context>` XML delimiter isolation in `monitor.py` prevents raw AWS Config payload content from escaping into prompt instruction context |
+| Req 10.4.1 | Audit logs are reviewed to identify anomalies | `_parse_recommendation()` produces a structured risk narrative for every Config finding, anchored to the model's actual RISK_LEVEL field (see CHANGELOG for the anchoring fix) rather than a free-text scan |
+| Req 10.4.1.1 | Automated mechanisms perform log reviews | EventBridge rule triggers `lambda/ingestor.py` on every AWS Config compliance-change event — zero manual polling |
+| Req 10.5 | Audit log history is retained and available for analysis | SQLite `compliance_findings` table uses `INSERT OR REPLACE` idempotency, safe across overlapping cron windows; `pipeline_runs` table tracks every execution |
+| Req 10.8 | Failures of critical security control systems are detected and alerted | SNS publish fires on every CRITICAL-rated finding |
 
 ---
 
@@ -20,9 +21,7 @@ This document maps the GRC Compliance Monitor project to industry compliance fra
 
 | Control ID | Requirement | Implementation Evidence |
 |---|---|---|
-| CC7.2 | The entity monitors system components for anomalies | Monitor tracks continuous security postures across target infrastructure environments and generates real-time alerts |
-| CC9.1 | The entity identifies and assesses risks | Controls assessment engine compares configurations to formal compliance benchmarks and flags gaps with severity ratings |
-| Section 404 | Management assessment of internal controls over financial reporting | Generates signed, tamper-resistant PDF audit reports mapping the compliance of critical financial databases |
+| CC7.2 | The entity monitors system components for anomalies | EventBridge → Lambda → Bedrock pipeline runs continuously on Config drift events, not on a manual review cycle |
 
 ---
 
@@ -30,11 +29,9 @@ This document maps the GRC Compliance Monitor project to industry compliance fra
 
 | Control ID | Requirement | Implementation Evidence |
 |---|---|---|
-| AC-6 | Least Privilege | Admin console UI access is limited using role-based access controls (RBAC) to ensure read-only access for auditors |
-| AU-2 | Event Logging | Aggregates check evaluations, run configurations, system failures, and compliance status updates |
-| AU-9 | Protection of Audit Information | Stores scan histories with database-level integrity constraints to prevent alteration of compliance evidence |
-| SC-8 | Transmission Confidentiality and Integrity | Secure configurations enforce TLS v1.2/v1.3 for all incoming dashboard sessions and external API queries |
-| SI-2 | Flaw Remediation | Automatically schedules compliance assessments and tracks remediated findings from generation to closure |
+| AC-6 | Least Privilege | `GRCPlatformPolicy` v2 is mostly action/ARN-scoped; two documented exceptions (`AmazonS3FullAccess` on the Lambda role, wildcard `bedrock:InvokeModel` resource) tracked in SECURITY.md rather than hidden |
+| SI-10 | Information Input Validation | `_sanitize_input()` strips known prompt-injection patterns from raw Config finding text before it reaches the Bedrock prompt |
+| SI-12 | Information Management and Retention | `IAMAuditorGuardrail` (shared with P4) is now passed to every `invoke_model()` call via `guardrailIdentifier`/`guardrailVersion` — verified actively applied via `trace='ENABLED'` inspection (see CHANGELOG) |
 
 ---
 
@@ -42,10 +39,9 @@ This document maps the GRC Compliance Monitor project to industry compliance fra
 
 | Control | Requirement | Implementation Evidence |
 |---|---|---|
-| A.5.15 | Access control | Enforces distinct user views (Administrator vs. Auditor) to maintain segregation of duties |
-| A.8.15 | Logging | Consolidates framework verification results, target connection states, and API telemetry |
-| A.8.16 | Monitoring activities | Provides real-time and historical dashboards tracking key risk metrics and control adherence levels |
-| A.8.24 | Use of cryptography | Relational databases store sensitive credentials using AES-256 database-level encryption configurations |
+| A.8.15 | Logging | Every pipeline run and every finding is persisted to SQLite with timestamps; `dashboard.py` exposes this as both a reviewer UI and a `GET /api/findings` JSON API |
+| A.8.16 | Monitoring activities | Event-driven (EventBridge), not point-in-time manual review |
+| A.8.24 | Use of cryptography | TLS for all API communication (Config, EventBridge, Bedrock, SNS) |
 
 ---
 
@@ -53,9 +49,8 @@ This document maps the GRC Compliance Monitor project to industry compliance fra
 
 | Control | Requirement | Implementation Evidence |
 |---|---|---|
-| § 164.308(a)(1) | Security management process | Continuous automated controls monitoring provides regular compliance audits for risk evaluations |
-| § 164.312(b) | Audit controls | System log files maintain clear histories of all compliance scans, parameter changes, and target environments |
-| § 164.312(e)(1) | Transmission security | TLS enforcement prevents eavesdropping on dashboard visual data or compliance query execution |
+| § 164.308(a)(1) | Security management process | Continuous, event-driven Config drift monitoring rather than a scheduled or manual audit |
+| § 164.312(b) | Audit controls | SQLite evidence store provides a continuous, queryable record of every compliance finding and pipeline run |
 
 ---
 
@@ -63,13 +58,27 @@ This document maps the GRC Compliance Monitor project to industry compliance fra
 
 | Framework | Controls Mapped |
 |---|---|
-| PCI DSS v4.0 | 4 |
-| SOX ITGC | 3 |
-| NIST SP 800-53 r5 | 5 |
-| ISO 27001:2022 | 4 |
-| HIPAA Security Rule | 3 |
-| **Total** | **19** |
+| PCI DSS v4.0 | 5 |
+| SOX ITGC | 1 |
+| NIST SP 800-53 r5 | 3 |
+| ISO 27001:2022 | 3 |
+| HIPAA Security Rule | 2 |
+| **Total** | **14** |
 
 ---
 
-*All controls verified on RHEL 10, Python 3.11+, and PostgreSQL.*
+## What this tool explicitly does not do
+
+Listed here so this document can't be mistaken for a broader capability set than what's actually deployed:
+
+- Does not use PostgreSQL — evidence storage is SQLite (`db/compliance_findings.db`).
+- Does not have an admin-vs-auditor RBAC console — the Flask dashboard is a single, unauthenticated, read-mostly view (see SECURITY.md's Known Limitations).
+- Does not generate signed PDF audit reports — evidence is the SQLite database itself plus the JSON API.
+- Does not automatically remediate any Config finding — every finding is advisory; a human reads the narrative and SNS alert and acts manually.
+- Has no verified cross-project Athena join today — see README's Known Limitations for what shipping to a shared Glue catalog would require.
+
+See [SECURITY.md](SECURITY.md) for the currently-open IAM/dashboard-auth gaps.
+
+---
+
+*All controls implemented and verified against Python 3.12, SQLite (`db/compliance_findings.db`), and AWS (us-east-1).*
