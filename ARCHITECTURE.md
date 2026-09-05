@@ -11,7 +11,7 @@ GRC P2 is a five-layer AI-powered compliance narrative pipeline targeting PCI DS
 **Component:** Amazon EventBridge rule `org-compliance-drift` → Lambda `compliance-monitor-ingestor`
 **Trigger:** AWS Config compliance change events (`aws.config` source)
 **Lambda runtime:** python3.12 · 30s timeout · 128MB memory
-**IAM role:** `compliance-monitor-lambda-role` — AmazonS3FullAccess + AWSLambdaBasicExecutionRole
+**IAM role:** `compliance-monitor-lambda-role` — `compliance-monitor-lambda-s3-scoped` (customer-managed, scoped to `org-siem-logs-<account-id>` only — see SECURITY.md) + AWSLambdaBasicExecutionRole
 
 EventBridge is the authoritative trigger for the compliance pipeline. The rule fires on every `Config Rules Compliance Change` event without manual intervention — satisfying Req 10.4.1.1's automated review language. The Lambda function parses the EventBridge payload, extracts the Config rule name, resource ID, resource type, and compliance type, then writes a structured finding JSON to S3.
 

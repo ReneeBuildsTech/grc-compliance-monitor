@@ -29,7 +29,7 @@ This document maps the compliance controls actually implemented in this repo to 
 
 | Control ID | Requirement | Implementation Evidence |
 |---|---|---|
-| AC-6 | Least Privilege | `GRCPlatformPolicy` v2 is mostly action/ARN-scoped; two documented exceptions (`AmazonS3FullAccess` on the Lambda role, wildcard `bedrock:InvokeModel` resource) tracked in SECURITY.md rather than hidden |
+| AC-6 | Least Privilege | `GRCPlatformPolicy` v2 is mostly action/ARN-scoped; Lambda role's `AmazonS3FullAccess` exception resolved 2026-09-05 (`compliance-monitor-lambda-s3-scoped`); one remaining documented exception (wildcard `bedrock:InvokeModel` resource) tracked in SECURITY.md rather than hidden |
 | SI-10 | Information Input Validation | `_sanitize_input()` strips known prompt-injection patterns from raw Config finding text before it reaches the Bedrock prompt |
 | SI-12 | Information Management and Retention | `IAMAuditorGuardrail` (shared with P4) is now passed to every `invoke_model()` call via `guardrailIdentifier`/`guardrailVersion` — verified actively applied via `trace='ENABLED'` inspection (see CHANGELOG) |
 

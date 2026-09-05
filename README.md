@@ -162,7 +162,7 @@ Compliance controls: PCI DSS v4.0 Req 6.4.3 · Req 10.4.1 · Req 10.4.1.1
 | Data lake | Amazon S3 (shared `org-siem-logs` bucket) | Unified log store shared across P3, P4, GRC P1 — enables Athena cross-join |
 | Alerting | Amazon SNS (shared `okta-siem-alerts` topic) | Shared alerting channel; single subscription covers all platform projects |
 | Analytics | AWS Glue + Amazon Athena | Federated schema joins compliance findings against IAM audit logs from P4 |
-| IAM | `GRCPlatformPolicy` v2 | Extends GRC P1 policy with EventBridge, Lambda, Config, S3, Glue, Athena. **Known gaps** (see SECURITY.md): the Lambda execution role attaches the AWS-managed `AmazonS3FullAccess` policy rather than a bucket-scoped one, and `BedrockInference` grants `bedrock:InvokeModel` on `Resource: *` |
+| IAM | `GRCPlatformPolicy` v2 | Extends GRC P1 policy with EventBridge, Lambda, Config, S3, Glue, Athena. **Known gap** (see SECURITY.md): `BedrockInference` grants `bedrock:InvokeModel` on `Resource: *`. The Lambda execution role's prior `AmazonS3FullAccess` gap was resolved 2026-09-05 — replaced with bucket-scoped `compliance-monitor-lambda-s3-scoped` |
 | Runtime | RHEL 10 VM · cron every 6 hours | Consistent platform runtime across all portfolio projects |
 
 > **Enterprise equivalent:** This pipeline replicates the continuous compliance monitoring behavior of Qualys Policy Compliance or AWS Security Hub with custom insight rules — built on native AWS services with AI-enriched narrative generation in place of static rule outputs.
@@ -197,7 +197,7 @@ Compliance controls: PCI DSS v4.0 Req 6.4.3 · Req 10.4.1 · Req 10.4.1.1
 | | Req 10.8 | Control failure alerts | SNS CRITICAL alert fires within EventBridge delivery window of Config state change |
 | **NIST SP 800-53 r5** | SI-10 | Information Input Validation | `_sanitize_input()` + `_parse_recommendation()` guard against injection and false positives |
 | | SI-12 | Information Management | Bedrock Guardrail blocks PII from appearing in AI-generated compliance narratives |
-| | AC-6 | Least Privilege | `GRCPlatformPolicy` v2 scoped to specific actions per service, with two documented exceptions (`AmazonS3FullAccess`, wildcard `bedrock:InvokeModel` resource) tracked in SECURITY.md's Known Limitations |
+| | AC-6 | Least Privilege | `GRCPlatformPolicy` v2 scoped to specific actions per service. Lambda role's `AmazonS3FullAccess` gap resolved 2026-09-05 (see SECURITY.md); one remaining documented exception (wildcard `bedrock:InvokeModel` resource) tracked in SECURITY.md's Known Limitations |
 
 > **QSA Evidence Pointer:** Primary audit artifacts for this project:
 > - `db/compliance_findings.db` → `compliance_findings` table — risk level, AI narrative, and recommendation per Config finding
