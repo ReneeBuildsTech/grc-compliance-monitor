@@ -16,7 +16,7 @@ Manual compliance monitoring is a gap that PCI DSS Req 10.4.1.1 explicitly close
 - **Concurrent AI inference** — `ThreadPoolExecutor(max_workers=4)` for parallel Bedrock calls per finding; ~9s for 3 concurrent findings
 - **False-positive neutralization** — `_parse_recommendation()` regex anchoring filters LLM negation strings; prevents erroneous CRITICAL classification
 - **Append-only audit evidence** — SQLite `compliance_findings` table, append-only by convention (the code never issues UPDATE or DELETE); `pipeline_runs` is written with `INSERT OR REPLACE` on `run_id`
-- **CRITICAL alerting** — Amazon SNS publish on CRITICAL risk findings; shared topic reused across P3, P4, and GRC P1
+- **CRITICAL alerting** — Amazon SNS publish on CRITICAL risk findings; shared topic reused across okta-aws-siem, okta-aws-siem-stage2, iam-auditor-ai, and grc-access-ai
 - **Flask reviewer dashboard** — findings table with risk badges, JSON API (`/api/findings`, and pipeline runs at `/api/runs`), 30s auto-refresh
 
 ---
@@ -79,7 +79,7 @@ python3 monitor/monitor.py --mock
                                   ▼
 ┌─────────────────────────────────────────────────────────────────────┐
 │                         S3 Data Lake                                │
-│              org-siem-logs · shared with P3 + P4                    │
+│  org-siem-logs · shared with okta-aws-siem-stage2 + iam-auditor-ai  │
 │         source=compliance-monitor/ · partitioned by year/month      │
 └─────────────────────────────────┬───────────────────────────────────┘
                                   │ polled every 6h by cron_runner.py
@@ -105,7 +105,7 @@ python3 monitor/monitor.py --mock
                        ▼                      ▼
 ┌─────────────────────────────┐  ┌────────────────────────────────────┐
 │   Flask Dashboard · :5002   │  │   Amazon SNS                       │
-│   GET / · /api/findings     │  │   okta-siem-alerts (shared P1-P4)  │
+│   GET / · /api/findings     │  │   okta-siem-alerts (shared topic)  │
 │   /api/runs · /health       │  │   Email alert to operator          │
 │   30s auto-refresh          │  └────────────────────────────────────┘
 │   Risk badges: CRITICAL+    │
@@ -217,7 +217,7 @@ Compliance controls: PCI DSS v4.0 Req 6.4.3 · Req 10.4.1 · Req 10.4.1.1
 | SQLite at scale | Single-file DB suitable for simulation | Migrate to RDS PostgreSQL with row-level audit triggers and read replica for dashboard |
 | Dashboard auth | Flask dashboard unauthenticated and bound to `0.0.0.0`, reachable by any host that can reach port 5002 | OIDC-protected dashboard behind Entra ID or Cognito Conditional Access policy |
 | S3 Object Lock | Shared bucket uses versioning only — no WORM enforcement | Dedicated compliance bucket with S3 Object Lock in Compliance mode for Req 10.5 |
-| No shared Glue table | Findings live in local SQLite (`compliance_findings`) only — no cross-project Athena join against P4's `iam_audit_logs` exists today, despite being referenced in RUNBOOK.md | Ship findings to the shared Glue catalog (`okta_siem_db` or a dedicated database), matching the pattern P4/mcig already use |
+| No shared Glue table | Findings live in local SQLite (`compliance_findings`) only — no cross-project Athena join against iam-auditor-ai's `iam_audit_logs` exists today, despite being referenced in RUNBOOK.md | Ship findings to the shared Glue catalog (`okta_siem_db` or a dedicated database), matching the pattern iam-auditor-ai and multicloud-identity-governance already use |
 
 ---
 

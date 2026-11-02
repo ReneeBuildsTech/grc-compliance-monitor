@@ -216,7 +216,7 @@ All credentials and configuration are in `.env` (gitignored). `.env.example` con
 | Resource | Shared with | Notes |
 |---|---|---|
 | `GRCPlatformPolicy` | grc-access-ai | grc-compliance-monitor extends to v2 with EventBridge, Lambda, Config, S3, Glue, Athena permissions |
-| `okta-siem-alerts` SNS topic | P1, P3, P4 | P2 publishes CRITICAL findings |
+| `okta-siem-alerts` SNS topic | grc-access-ai, okta-aws-siem, okta-aws-siem-stage2, iam-auditor-ai | grc-compliance-monitor publishes CRITICAL findings |
 | `org-siem-logs` S3 bucket | okta-aws-siem-stage2, iam-auditor-ai | grc-compliance-monitor writes under `source=compliance-monitor/` prefix |
 | `IAMAuditorGuardrail` | iam-auditor-ai | Reused; PII-only scope confirmed correct for grc-compliance-monitor |
 | `okta_siem_db` Glue database | okta-aws-siem-stage2, iam-auditor-ai | Not used for compliance findings; they live in local SQLite (see README Known Limitations) |
