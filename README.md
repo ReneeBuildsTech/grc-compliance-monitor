@@ -15,7 +15,7 @@ Manual compliance monitoring is a gap that PCI DSS Req 10.4.1.1 explicitly close
 - **Prompt injection defense** — `<compliance_context>` XML delimiter isolation prevents indirect injection from raw Config payloads; maps to Req 6.4.3
 - **Concurrent AI inference** — `ThreadPoolExecutor(max_workers=4)` for parallel Bedrock calls per finding; ~9s for 3 concurrent findings
 - **False-positive neutralization** — `_parse_recommendation()` regex anchoring filters LLM negation strings; prevents erroneous CRITICAL classification
-- **Append-only audit evidence** — SQLite `compliance_findings` table, append-only by convention (the code never issues UPDATE or DELETE); `pipeline_runs` is written with `INSERT OR REPLACE` on `run_id`
+- **Append-only audit evidence** — SQLite `compliance_findings` table, append-only by convention (the code never issues UPDATE or DELETE); findings are stored once per `finding_key`; `pipeline_runs` is written with `INSERT OR REPLACE` on `run_id`
 - **CRITICAL alerting** — Amazon SNS publish on CRITICAL risk findings; shared topic reused across okta-aws-siem, okta-aws-siem-stage2, iam-auditor-ai, and grc-access-ai
 - **Flask reviewer dashboard** — findings table with risk badges, JSON API (`/api/findings`, and pipeline runs at `/api/runs`), 30s auto-refresh
 
@@ -132,7 +132,7 @@ Compliance controls: PCI DSS v4.0 Req 6.4.3 · Req 10.4.1 · Req 10.4.1.1
 | `ThreadPoolExecutor` parallel inference | Neutralizes Bedrock latency at batch volume; ~9s for 3 concurrent findings |
 | `_parse_recommendation()` regex anchor | Eliminates false-positive CRITICAL on LLM negation strings |
 | Reused iam-auditor-ai guardrail (`IAMAuditorGuardrail`) | PII-only scope already confirmed correct; avoids duplicate infrastructure |
-| `INSERT OR REPLACE` on `pipeline_runs` | Run records are keyed by `run_id`; the 7h lookback is longer than the 6h cron cadence so no gap opens at the boundary |
+| `INSERT OR REPLACE` on `pipeline_runs` | Run records are keyed by `run_id`; the 7h lookback is longer than the 6h cron cadence so no gap opens at the boundary; findings re-read in the overlap are skipped by `finding_key` |
 | SQLite over RDS | Single-operator lab context; migrate to RDS for multi-instance production |
 
 ---
@@ -140,7 +140,7 @@ Compliance controls: PCI DSS v4.0 Req 6.4.3 · Req 10.4.1 · Req 10.4.1.1
 ## Component Breakdown
 
 - **Lambda ingestor** (`lambda/ingestor.py`) — receives EventBridge Config drift events; parses payload; writes finding JSON to S3 under `source=compliance-monitor/` prefix. IAM role scoped to S3 write and CloudWatch Logs only.
-- **Monitor pipeline** (`monitor/monitor.py`) — entry point `run_monitor(findings, mock)`; `ThreadPoolExecutor` parallel Bedrock inference; `_sanitize_input()` strips injection patterns; `_parse_recommendation()` extracts structured risk output with regex anchoring; writes to SQLite; publishes CRITICAL findings to SNS.
+- **Monitor pipeline** (`monitor/monitor.py`) — entry point `run_monitor(findings, mock)`; `ThreadPoolExecutor` parallel Bedrock inference; `_sanitize_input()` strips injection patterns; `_parse_recommendation()` extracts structured risk output with regex anchoring; skips findings already stored before the Bedrock call; writes to SQLite; publishes newly stored CRITICAL findings to SNS.
 - **Prompt engine** (`_build_prompt()`) — wraps sanitized finding in `<compliance_context>` XML; instructs Bedrock to respond with `RISK_LEVEL`, `NARRATIVE`, and `RECOMMENDATION` fields; PII guardrail applied at invocation.
 - **DB initializer** (`scripts/init_db.py`) — creates `compliance_findings` and `pipeline_runs` tables idempotently; safe to re-run.
 - **Mock findings generator** (`scripts/generate_mock_findings.py`) — generates three representative Config findings for local smoke testing without Lambda invocation; covers MFA, encryption, and access control drift scenarios.

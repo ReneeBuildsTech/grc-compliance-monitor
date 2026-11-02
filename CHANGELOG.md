@@ -8,6 +8,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- Findings read twice in the 7h lookback / 6h cron overlap were stored twice, cost a second Bedrock call, and could send a second SNS alert. Each finding now has a deterministic `finding_key` (hash of its source fields) with a unique index; findings whose key is stored are skipped before Bedrock, inserts use `INSERT OR IGNORE`, and SNS is sent once per newly inserted CRITICAL finding. `run_monitor()` and `scripts/init_db.py` add the column to existing databases in place; `--mock` runs still add rows each run. Findings with no identity fields are rejected and counted as failed.
 - `dashboard.py` used `os.path` before `import os` — reproducible `NameError` on every startup. Fixed import order and replaced the `~/grc-compliance-monitor`-hardcoded path assumption (in `dashboard.py`, `monitor/monitor.py`, `scripts/cron_runner.py`) with paths resolved relative to each file's own location.
 - Rebuilt `lambda/ingestor.zip` — the real AWS account ID had been fixed in `ingestor.py`'s source but the packaged zip was never rebuilt, so the real value was still shipping in the tracked build artifact.
 - Purged the real AWS account ID and local username from git history via `git filter-repo` — INC-002 documented this exposure (a committed `.env`, `db/compliance_findings.db`, and a `.pyc` file, all in the initial commit) but its own assessment declined a history rewrite based on an incomplete review that missed the account ID appearing in the DB's AI-generated narrative text.

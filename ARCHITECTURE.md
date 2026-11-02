@@ -62,6 +62,9 @@ S3 is the durable intermediate store between Lambda ingest and the monitor pipel
 ```
 run_monitor(findings)
         │
+        ├── _finding_key() per finding; keys already in compliance_findings
+        │   are skipped here, before any Bedrock call
+        │
         ├── ThreadPoolExecutor.submit(_invoke_bedrock, finding) × N
         │
         ▼
@@ -82,8 +85,8 @@ _parse_recommendation()             ← regex extraction
         │
         ▼
 result returns to run_monitor(), which calls:
-        ├── _write_to_db()          ← SQLite INSERT
-        └── _send_sns_alert()       ← CRITICAL findings only (skipped with --mock)
+        ├── _write_to_db()          ← SQLite INSERT OR IGNORE; returns rows inserted
+        └── _send_sns_alert()       ← CRITICAL findings newly inserted in this run only (skipped with --mock)
 ```
 
 ### Input hardening
@@ -130,7 +133,7 @@ Bedrock Guardrail `IAMAuditorGuardrail` (PII blocking only) is available at `GUA
 
 **File:** `db/compliance_findings.db` (gitignored)
 **Tables:** `compliance_findings`, `pipeline_runs`
-**Write pattern:** `INSERT` (findings) + `INSERT OR REPLACE` (pipeline runs by `run_id`)
+**Write pattern:** `INSERT OR IGNORE` (findings, keyed by `finding_key`) + `INSERT OR REPLACE` (pipeline runs by `run_id`)
 
 ### Schema
 
@@ -144,8 +147,10 @@ CREATE TABLE compliance_findings (
     risk_level TEXT,
     ai_narrative TEXT,
     raw_finding TEXT,
+    finding_key TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+CREATE UNIQUE INDEX idx_compliance_findings_finding_key ON compliance_findings (finding_key);
 
 CREATE TABLE pipeline_runs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -158,7 +163,7 @@ CREATE TABLE pipeline_runs (
 );
 ```
 
-`pipeline_runs` is written with `INSERT OR REPLACE` on `run_id`, and `monitor/monitor.py` generates a new uuid `run_id` for each run, so each run writes its own row. Finding rows are always inserted fresh; the AI narrative may differ between runs due to Bedrock non-determinism.
+`pipeline_runs` is written with `INSERT OR REPLACE` on `run_id`, and `monitor/monitor.py` generates a new uuid `run_id` for each run, so each run writes its own row. `finding_key` is a SHA-256 hash of the JSON list of the finding's source fields (`config_rule`, `resource_id`, `resource_type`, `compliance_type`, `annotation`, `event_time`) in that order, with a missing or null field treated as an empty string; it holds no run-specific or model-generated value. A finding whose six fields are all empty is logged with a `[WARN]` line, counted as failed, and neither sent to Bedrock nor stored. A finding whose key is already stored is skipped before the Bedrock call, so the 7h lookback overlapping the 6h cron cadence does not store a finding twice or alert on it twice. Rows written before `finding_key` existed keep a NULL key; `run_monitor()` and `scripts/init_db.py` add the column and index to an existing database in place. In `--mock` mode the key includes the `run_id`, so each mock run adds its rows.
 
 ---
 

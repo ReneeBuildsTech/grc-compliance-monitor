@@ -35,7 +35,7 @@ You will receive a response within **72 hours**. If the vulnerability is confirm
 | Output validation | `_parse_recommendation()` with regex anchoring on field names prevents false-positive risk ratings |
 | PII blocking | Bedrock Guardrail (PII-only scope) applied on `invoke_model` calls via `guardrailIdentifier`/`guardrailVersion` when `GUARDRAIL_ID` is set |
 | Lambda resource policy | EventBridge invoke permission scoped to `org-compliance-drift` rule ARN via `ArnLike` condition |
-| Append-only evidence | SQLite `compliance_findings` table uses `INSERT` only; append-only by convention (the code never issues UPDATE or DELETE) |
+| Append-only evidence | SQLite `compliance_findings` table uses `INSERT OR IGNORE` on a unique `finding_key`, so a finding re-read from S3 is stored once; append-only by convention (the code never issues UPDATE or DELETE) |
 | Pipeline run records | `monitor/monitor.py` generates a new uuid `run_id` for each run and writes one `pipeline_runs` row with `INSERT OR REPLACE` |
 | Local-first architecture | Flask binds `0.0.0.0` on port 5002 and has no authentication, so any host that can reach the port can read the dashboard |
 | Account ID scrubbed | AWS account identifier removed from all Python source files, the packaged `lambda/ingestor.zip` build artifact, and git history (see CHANGELOG); visible only in `.env` (gitignored) |
@@ -45,6 +45,8 @@ You will receive a response within **72 hours**. If the vulnerability is confirm
 ## Known Limitations
 
 - **Flask runs without authentication** — the dashboard is intended for single-operator use on a private LAN. A production deployment should add authentication (e.g., AWS Cognito, API Gateway + IAM) before exposing the endpoint beyond localhost.
+- **SNS alert is not retried** — a CRITICAL finding is written to SQLite before its SNS alert is sent; if the SNS call fails after the insert, the finding is stored, the error is logged, and a later run skips the finding as already stored, so no second alert is sent.
+- **An event without `event_time` that is delivered twice gets two keys** — `lambda/ingestor.py` fills a missing `event_time` with the current time, so the two copies differ in a key field and are both stored.
 - **SQLite is not multi-instance safe** — concurrent Flask workers or cron runs would cause write contention on `compliance_findings.db`. A production deployment should migrate to Amazon RDS or DynamoDB.
 - **`BedrockInference` uses wildcard resource** — `GRCPlatformPolicy` grants `bedrock:InvokeModel` on `Resource: *`. A production deployment should scope to the specific model ARN.
 - **Self-signed VM environment** — this project runs in a lab VM context. A production deployment should use properly issued certificates and hardened OS configuration.

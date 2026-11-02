@@ -13,10 +13,15 @@ import datetime
 import time
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor, as_completed
+import hashlib
+import sys
 from dotenv import load_dotenv
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(dotenv_path=REPO_ROOT / ".env")
+
+sys.path.insert(0, str(REPO_ROOT))
+from scripts.init_db import migrate_finding_key
 
 AWS_REGION = os.getenv("AWS_REGION", "us-east-1")
 BEDROCK_MODEL_ID = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-sonnet-4-6")
@@ -117,13 +122,56 @@ def _invoke_bedrock(finding: dict) -> dict:
     return parsed
 
 
-def _write_to_db(result: dict):
-    """Persist finding to SQLite."""
+# Fields the ingestor copies from the source event. They are fixed once the
+# finding is written to S3, so re-reading the same object yields the same key.
+# Model output (risk level, narrative) and run-specific values are not used.
+_IDENTITY_FIELDS = (
+    "config_rule", "resource_id", "resource_type",
+    "compliance_type", "annotation", "event_time",
+)
+
+
+def _identity_values(finding: dict) -> list:
+    """The identity fields as strings, with None and a missing field both as ''."""
+    values = []
+    for f in _IDENTITY_FIELDS:
+        v = finding.get(f)
+        values.append("" if v is None else str(v))
+    return values
+
+
+def _finding_key(finding: dict, run_id: str = None) -> str:
+    """Deterministic identity key for a finding.
+
+    The field values are serialised as a JSON list in a fixed order, so values
+    that differ only in where a field boundary falls give different keys.
+    In mock mode run_id is passed so repeated runs of the same mock findings
+    are stored again each time.
+    """
+    identity = _identity_values(finding)
+    if run_id:
+        identity.insert(0, run_id)
+    return hashlib.sha256(json.dumps(identity).encode("utf-8")).hexdigest()
+
+
+def _already_stored(key: str) -> bool:
     conn = sqlite3.connect(DB_PATH)
-    conn.execute("""
-        INSERT INTO compliance_findings
-        (config_rule, resource_id, resource_type, compliance_type, risk_level, ai_narrative, raw_finding)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+    try:
+        row = conn.execute(
+            "SELECT 1 FROM compliance_findings WHERE finding_key = ?", (key,)
+        ).fetchone()
+    finally:
+        conn.close()
+    return row is not None
+
+
+def _write_to_db(result: dict) -> int:
+    """Persist finding to SQLite. Returns the number of rows inserted (0 if the key is already stored)."""
+    conn = sqlite3.connect(DB_PATH)
+    cur = conn.execute("""
+        INSERT OR IGNORE INTO compliance_findings
+        (config_rule, resource_id, resource_type, compliance_type, risk_level, ai_narrative, raw_finding, finding_key)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     """, (
         result["config_rule"],
         result["resource_id"],
@@ -131,10 +179,13 @@ def _write_to_db(result: dict):
         result["compliance_type"],
         result["risk_level"],
         result["ai_narrative"],
-        result["raw_finding"]
+        result["raw_finding"],
+        result["finding_key"]
     ))
+    inserted = cur.rowcount
     conn.commit()
     conn.close()
+    return inserted
 
 
 def _send_sns_alert(result: dict):
@@ -154,15 +205,38 @@ def run_monitor(findings: list, mock: bool = False) -> dict:
     start = time.time()
     processed = 0
     errors = 0
+    skipped = 0
 
     print(f"[MONITOR] Run {run_id} started — {len(findings)} findings")
 
+    conn = sqlite3.connect(DB_PATH)
+    migrate_finding_key(conn)
+    conn.close()
+
+    # Skip findings already stored (or repeated in this batch) before any Bedrock call.
+    to_process = []
+    seen = set()
+    for f in findings:
+        if not any(_identity_values(f)):
+            print("[WARN] Finding has no identity fields; not sent to Bedrock and not stored")
+            errors += 1
+            continue
+        key = _finding_key(f, run_id if mock else None)
+        if key in seen or _already_stored(key):
+            skipped += 1
+            continue
+        seen.add(key)
+        to_process.append((f, key))
+
     with ThreadPoolExecutor(max_workers=4) as executor:
-        futures = {executor.submit(_invoke_bedrock, f): f for f in findings}
+        futures = {executor.submit(_invoke_bedrock, f): key for f, key in to_process}
         for future in as_completed(futures):
             try:
                 result = future.result()
-                _write_to_db(result)
+                result["finding_key"] = futures[future]
+                if _write_to_db(result) == 0:
+                    skipped += 1
+                    continue
                 if not mock:
                     _send_sns_alert(result)
                 print(f"[MONITOR] {result['config_rule']} → {result['risk_level']}")
@@ -170,6 +244,8 @@ def run_monitor(findings: list, mock: bool = False) -> dict:
             except Exception as e:
                 print(f"[ERROR] {e}")
                 errors += 1
+
+    print(f"[MONITOR] Findings: {processed} new, {skipped} skipped (already stored), {errors} failed")
 
     duration = round(time.time() - start, 2)
 
