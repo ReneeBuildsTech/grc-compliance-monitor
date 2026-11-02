@@ -1,8 +1,8 @@
-# Architecture — GRC P2 Compliance Monitor
+# Architecture — grc-compliance-monitor
 
 ## Overview
 
-GRC P2 is a five-layer AI-powered compliance narrative pipeline targeting PCI DSS Req 6.4.3 (script integrity) and Req 10.4.1.1 (automated audit log review). Each layer has a single responsibility. Findings flow downward through the stack; no layer reads from a layer below it.
+grc-compliance-monitor is a five-layer AI-powered compliance narrative pipeline targeting PCI DSS Req 6.4.3 (script integrity) and Req 10.4.1.1 (automated audit log review). Each layer has a single responsibility. Findings flow downward through the stack; no layer reads from a layer below it.
 
 ---
 
@@ -35,19 +35,19 @@ source=compliance-monitor/year=YYYY/month=MM/<uuid>.json
 
 ## Layer 2 — Data Lake (S3)
 
-**Bucket:** `org-siem-logs` (shared with P3 and P4)
-**P2 prefix:** `source=compliance-monitor/`
+**Bucket:** `org-siem-logs` (shared with okta-aws-siem-stage2 and iam-auditor-ai)
+**grc-compliance-monitor prefix:** `source=compliance-monitor/`
 **Partitioning:** `year=YYYY/month=MM/`
 
-S3 is the durable intermediate store between Lambda ingest and the monitor pipeline. The `cron_runner.py` scheduler polls S3 every 6 hours with a 7-hour lookback window — the overlap prevents gaps at cron boundaries without producing duplicates (handled by `INSERT OR REPLACE` idempotency in Layer 4).
+S3 is the durable intermediate store between Lambda ingest and the monitor pipeline. The `cron_runner.py` scheduler polls S3 every 6 hours with a 7-hour lookback window — the overlap prevents gaps at cron boundaries. Layer 4 describes how findings and run records are written.
 
 **Cross-project S3 prefix isolation:**
 
 | Project | Prefix |
 |---|---|
-| P3 (SIEM) | `source=okta/` · `source=okta-errors/` |
-| P4 (IAM Auditor) | `source=iam-auditor/` |
-| P2 (Compliance Monitor) | `source=compliance-monitor/` |
+| okta-aws-siem-stage2 (SIEM) | `source=okta/` · `source=okta-errors/` |
+| iam-auditor-ai (IAM Auditor) | `source=iam-auditor/` |
+| grc-compliance-monitor (Compliance Monitor) | `source=compliance-monitor/` |
 
 ---
 
@@ -67,21 +67,23 @@ run_monitor(findings)
         ▼
 _invoke_bedrock(finding)
         │
-        ├── _sanitize_input()       ← strips injection patterns
         ├── _build_prompt()         ← wraps in <compliance_context> XML
+        │       └── _sanitize_input()   ← strips injection patterns
         │
         ▼
 Bedrock: invoke_model()
         us.anthropic.claude-sonnet-4-6
         max_tokens: 1000
         RISK_LEVEL / NARRATIVE / RECOMMENDATION response
+        (Guardrail INTERVENED → risk_level UNKNOWN, parsing skipped)
         │
         ▼
 _parse_recommendation()             ← regex extraction
         │
         ▼
-_write_to_db()                      ← SQLite INSERT
-_send_sns_alert()                   ← CRITICAL findings only
+result returns to run_monitor(), which calls:
+        ├── _write_to_db()          ← SQLite INSERT
+        └── _send_sns_alert()       ← CRITICAL findings only (skipped with --mock)
 ```
 
 ### Input hardening
@@ -112,11 +114,11 @@ RECOMMENDATION: [Specific remediation action]
 
 ### Output parsing
 
-`_parse_recommendation(response_text)` uses `re.search()` to extract `RISK_LEVEL`, `NARRATIVE`, and `RECOMMENDATION` from the Bedrock response. Regex anchoring on the field names prevents false positives from free-form narrative text.
+`_parse_recommendation(response_text)` uses `re.search()` to extract `RISK_LEVEL`, `NARRATIVE`, and `RECOMMENDATION` from the Bedrock response. `RISK_LEVEL` is anchored to the start of a line (`re.MULTILINE`) so a phrase inside free-form narrative text is not matched as the field.
 
 ### Error handling
 
-If Bedrock inference fails for any finding, the `ThreadPoolExecutor` future catches the exception, logs the error, and increments the `errors` counter. The pipeline run completes with status `PARTIAL` rather than aborting. Failed findings are not silently dropped — the error is logged to `pipeline_runs`.
+If Bedrock inference fails for any finding, the `ThreadPoolExecutor` future catches the exception, logs the error, and increments the `errors` counter. The pipeline run completes with status `PARTIAL` rather than aborting. Failed findings are not silently dropped — the error is printed to the run output and the run is recorded in `pipeline_runs` with status `PARTIAL`.
 
 ### Guardrail
 
@@ -156,7 +158,7 @@ CREATE TABLE pipeline_runs (
 );
 ```
 
-`pipeline_runs` uses `INSERT OR REPLACE` on `run_id` (UNIQUE constraint) — if `cron_runner.py` re-processes the same S3 objects within the overlap window, the run record is updated rather than duplicated. Finding rows are always inserted fresh; the AI narrative may differ between runs due to Bedrock non-determinism.
+`pipeline_runs` is written with `INSERT OR REPLACE` on `run_id`, and `monitor/monitor.py` generates a new uuid `run_id` for each run, so each run writes its own row. Finding rows are always inserted fresh; the AI narrative may differ between runs due to Bedrock non-determinism.
 
 ---
 
@@ -164,7 +166,7 @@ CREATE TABLE pipeline_runs (
 
 **Component:** `dashboard.py`
 **Port:** `5002`
-**Host:** `0.0.0.0` (LAN reachable)
+**Host:** `0.0.0.0` (reachable by any host that can reach the port; no authentication)
 
 ### Endpoints
 
@@ -175,11 +177,11 @@ CREATE TABLE pipeline_runs (
 | `GET` | `/api/runs` | Returns last 20 pipeline runs as JSON |
 | `GET` | `/health` | Returns `{"status": "ok", "port": 5002}` |
 
-The dashboard reads from SQLite at request time only. It never calls Bedrock, Lambda, or S3 — consistent with the P1 architectural constraint that the control plane is a read-only view over the evidence store.
+The dashboard reads from SQLite at request time only. It never calls Bedrock, Lambda, or S3 — consistent with the grc-access-ai architectural constraint that the control plane is a read-only view over the evidence store.
 
 ### SNS alerting
 
-`_send_sns_alert(result)` publishes to `okta-siem-alerts` when `risk_level == "CRITICAL"`. Subject format: `[CRITICAL] Compliance Finding: {config_rule}`. Payload is the full structured result as JSON. The SNS topic is shared with P1 (REVOKE alerts) and P4 (IAM audit findings).
+`_send_sns_alert(result)` publishes to `okta-siem-alerts` when `risk_level == "CRITICAL"`. Subject format: `[CRITICAL] Compliance Finding: {config_rule}`. Payload is the full structured result as JSON. The SNS topic is shared with grc-access-ai (REVOKE alerts) and iam-auditor-ai (IAM audit findings).
 
 ---
 
@@ -203,26 +205,26 @@ The scheduler polls S3 for objects under `source=compliance-monitor/` modified w
 
 ### Path management
 
-All module-level paths use `os.path.join(os.path.expanduser("~"), "grc-compliance-monitor", ...)` for portability. `load_dotenv()` uses this pattern to ensure `.env` resolution regardless of working directory — critical for cron execution where `$HOME` may not be set as expected.
+Module-level paths are resolved relative to each file's own location (`Path(__file__).resolve().parent`). `load_dotenv()` uses `REPO_ROOT / ".env"` so `.env` resolves regardless of working directory — critical for cron execution.
 
 ### Secret management
 
 All credentials and configuration are in `.env` (gitignored). `.env.example` contains only placeholder values. No credentials appear in source files.
 
-### P1 infrastructure reuse
+### grc-access-ai infrastructure reuse
 
 | Resource | Shared with | Notes |
 |---|---|---|
-| `GRCPlatformPolicy` | P1 | P2 extends to v2 with EventBridge, Lambda, Config, S3, Glue, Athena permissions |
+| `GRCPlatformPolicy` | grc-access-ai | grc-compliance-monitor extends to v2 with EventBridge, Lambda, Config, S3, Glue, Athena permissions |
 | `okta-siem-alerts` SNS topic | P1, P3, P4 | P2 publishes CRITICAL findings |
-| `org-siem-logs` S3 bucket | P3, P4 | P2 writes under `source=compliance-monitor/` prefix |
-| `IAMAuditorGuardrail` | P4 | Reused; PII-only scope confirmed correct for P2 |
-| `okta_siem_db` Glue database | P3, P4 | P2 compliance findings available for Athena cross-join |
-| Athena workgroup `primary` | P3, P4 | Cross-project queries confirmed working |
+| `org-siem-logs` S3 bucket | okta-aws-siem-stage2, iam-auditor-ai | grc-compliance-monitor writes under `source=compliance-monitor/` prefix |
+| `IAMAuditorGuardrail` | iam-auditor-ai | Reused; PII-only scope confirmed correct for grc-compliance-monitor |
+| `okta_siem_db` Glue database | okta-aws-siem-stage2, iam-auditor-ai | Not used for compliance findings; they live in local SQLite (see README Known Limitations) |
+| Athena workgroup `primary` | okta-aws-siem-stage2, iam-auditor-ai | No query reads this repo's findings; see RUNBOOK.md |
 
-### P4 Athena cross-join
+### Athena cross-join
 
-P2 compliance findings and P4 IAM audit logs share the `okta_siem_db` Glue database. Athena can join the two datasets for unified security posture analysis — for example, correlating a NON_COMPLIANT MFA Config finding with the specific IAM users audited in P4.
+Compliance findings live in local SQLite (`db/compliance_findings.db`) and are not in the `okta_siem_db` Glue database, so no Athena join against the iam-auditor-ai audit logs exists today. See README Known Limitations and RUNBOOK.md.
 
 ---
 
@@ -230,8 +232,8 @@ P2 compliance findings and P4 IAM audit logs share the `okta_siem_db` Glue datab
 
 | Constraint | Reason |
 |---|---|
-| Dashboard never calls Bedrock or Lambda at read time | Prevents timeout risk on reviewer UI; evidence is pre-computed at campaign launch |
+| Dashboard never calls Bedrock or Lambda at read time | Prevents timeout risk on reviewer UI; evidence is pre-computed by the pipeline run |
 | `_sanitize_input()` always runs before `_build_prompt()` | Prompt injection from Config payloads is an untrusted external source vector |
-| `verify=False` is never used in any AWS SDK call | Not applicable here (no self-signed certs), but inherited constraint from P1 for consistency |
+| `verify=False` is never used in any AWS SDK call | Not applicable here (no self-signed certs), but inherited constraint from grc-access-ai for consistency |
 | `.env` is never committed | AWS credentials, SNS ARN, and guardrail ID must not appear in source control |
 | Lambda role is scoped to `compliance-monitor-lambda-role` ARN | `GRCP2IAMPassRole` in `GRCPlatformPolicy` is resource-scoped to this role ARN only |

@@ -1,4 +1,4 @@
-# Runbook — GRC P2 Compliance Monitor
+# Runbook — grc-compliance-monitor
 
 Operational procedures for every session and deployment task. Run the session startup checklist at the beginning of every work session before touching any AWS resource.
 
@@ -76,9 +76,9 @@ curl http://localhost:5002/health
 
 ---
 
-## Run Mock Pipeline (No AWS Calls)
+## Run Mock Pipeline (No SNS Alerts)
 
-Use this for local smoke testing without invoking Bedrock or SNS.
+Use this for local smoke testing without publishing SNS alerts. The pipeline still invokes Bedrock, so AWS credentials and Bedrock model access are required. `db/` must exist (`mkdir -p db`) and be initialized with `python3 scripts/init_db.py`.
 
 ```bash
 cd ~/grc-compliance-monitor
@@ -254,7 +254,7 @@ aws iam get-policy \
   --policy-arn arn:aws:iam::your-aws-account-id:policy/GRCPlatformPolicy \
   --query "Policy.[DefaultVersionId,AttachmentCount]" \
   --output text
-# Expected: v2  1
+# Expected: v3  1
 ```
 
 ---
@@ -288,7 +288,7 @@ git ls-files .gitignore
 
 ---
 
-## Athena Cross-Join Query (P2 + P4) — not currently runnable
+## Athena Cross-Join Query (grc-compliance-monitor + iam-auditor-ai) — not currently runnable
 
 This repo's compliance findings live in a local SQLite table (`compliance_findings` in `db/compliance_findings.db`) — there is no Glue table by that name in `okta_siem_db` or anywhere else in this portfolio, so the query below **cannot run as written**. Verified ground truth as of this writing: `okta_siem_db` contains exactly `iam_audit_logs`, `mcig_governance_findings`, `okta_siem_logs`.
 

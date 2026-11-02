@@ -1,4 +1,4 @@
-# Security Policy — GRC P2 Compliance Monitor
+# Security Policy — grc-compliance-monitor
 
 ## Supported Versions
 
@@ -33,11 +33,11 @@ You will receive a response within **72 hours**. If the vulnerability is confirm
 | Prompt injection protection | `_sanitize_input()` strips five injection pattern classes before Bedrock invocation |
 | XML context isolation | `<compliance_context>` delimiter blocks raw Config payloads from escaping into prompt instruction context |
 | Output validation | `_parse_recommendation()` with regex anchoring on field names prevents false-positive risk ratings |
-| PII blocking | Bedrock Guardrail (PII-only scope) applied on every `invoke_model` call via `guardrailIdentifier`/`guardrailVersion` |
+| PII blocking | Bedrock Guardrail (PII-only scope) applied on `invoke_model` calls via `guardrailIdentifier`/`guardrailVersion` when `GUARDRAIL_ID` is set |
 | Lambda resource policy | EventBridge invoke permission scoped to `org-compliance-drift` rule ARN via `ArnLike` condition |
-| Immutable evidence | SQLite `compliance_findings` table uses append-only `INSERT`; no `UPDATE` or `DELETE` in codebase |
-| Idempotent pipeline runs | `INSERT OR REPLACE` on `run_id` prevents duplicate run records from cron overlap window |
-| Local-first architecture | No internet-exposed endpoints; Flask runs on LAN only (port 5002) |
+| Append-only evidence | SQLite `compliance_findings` table uses `INSERT` only; append-only by convention (the code never issues UPDATE or DELETE) |
+| Pipeline run records | `monitor/monitor.py` generates a new uuid `run_id` for each run and writes one `pipeline_runs` row with `INSERT OR REPLACE` |
+| Local-first architecture | Flask binds `0.0.0.0` on port 5002 and has no authentication, so any host that can reach the port can read the dashboard |
 | Account ID scrubbed | AWS account identifier removed from all Python source files, the packaged `lambda/ingestor.zip` build artifact, and git history (see CHANGELOG); visible only in `.env` (gitignored) |
 
 ---
@@ -66,6 +66,6 @@ You will receive a response within **72 hours**. If the vulnerability is confirm
 |---|---|
 | Commit `.env` | Exposes AWS region, SNS ARN, guardrail ID, and bucket name; use `.env.example` for sharing config structure |
 | Use `git add -f .env` | `.gitignore` covers `.env` but `-f` overrides it |
-| Manually edit `compliance_findings.db` | Violates evidence integrity — the DB is an immutable audit artifact for QSA review |
+| Manually edit `compliance_findings.db` | Violates evidence integrity — the DB is an append-only audit artifact for QSA review |
 | Remove `_sanitize_input()` from the pipeline | The Guardrail's PII-only scope doesn't cover prompt injection; sanitization is still the primary injection control |
-| Expose Flask dashboard on a public IP without authentication | Dashboard has no auth layer; LAN-only until Cognito or API Gateway auth is added |
+| Expose Flask dashboard on a public IP without authentication | Dashboard has no auth layer and binds `0.0.0.0`; keep it on a private network until Cognito or API Gateway auth is added |

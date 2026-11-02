@@ -29,7 +29,7 @@ TEMPLATE = """
 <!DOCTYPE html>
 <html>
 <head>
-    <title>GRC P2 — Compliance Monitor</title>
+    <title>grc-compliance-monitor — Compliance Monitor</title>
     <style>
         body { font-family: monospace; background: #0d1117; color: #c9d1d9; padding: 2rem; }
         h1 { color: #58a6ff; }
@@ -44,7 +44,7 @@ TEMPLATE = """
     <script>setTimeout(() => location.reload(), 30000);</script>
 </head>
 <body>
-    <h1>GRC P2 — Compliance Monitor</h1>
+    <h1>grc-compliance-monitor — Compliance Monitor</h1>
     <p>PCI DSS Req 6.4.3 + Req 10.4.1.1 | Port 5002 | Auto-refresh 30s</p>
     <table>
         <tr>

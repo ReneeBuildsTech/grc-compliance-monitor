@@ -1,7 +1,7 @@
 # Compliance Mapping — GRC Compliance Monitor
 ## AWS Config · EventBridge · AWS Lambda · Amazon Bedrock (with Guardrail) · SQLite · SNS
 
-This document maps the compliance controls actually implemented in this repo to their corresponding requirement across industry compliance frameworks. Every row below maps to something that genuinely exists in `lambda/ingestor.py`, `monitor/monitor.py`, or `scripts/cron_runner.py` — no aspirational or unimplemented capability is represented here. This tool monitors AWS Config compliance drift and generates AI risk narratives; it does not automatically remediate anything, does not use PostgreSQL, and has no RBAC/admin-console layer — see "What this tool explicitly does not do" below.
+This document maps the compliance controls actually implemented in this repo to their corresponding requirement across industry compliance frameworks. Every PCI and NIST row below maps to something that genuinely exists in `lambda/ingestor.py`, `monitor/monitor.py`, or `scripts/cron_runner.py`; the SOX, ISO 27001 and HIPAA rows are mapped only — no aspirational or unimplemented capability is represented in the PCI and NIST rows. This tool monitors AWS Config compliance drift and generates AI risk narratives; it does not automatically remediate anything, does not use PostgreSQL, and has no RBAC/admin-console layer — see "What this tool explicitly does not do" below.
 
 ---
 
@@ -12,12 +12,12 @@ This document maps the compliance controls actually implemented in this repo to 
 | Req 6.4.3 | Payment page scripts are managed to protect against malicious changes | `<compliance_context>` XML delimiter isolation in `monitor.py` prevents raw AWS Config payload content from escaping into prompt instruction context |
 | Req 10.4.1 | Audit logs are reviewed to identify anomalies | `_parse_recommendation()` produces a structured risk narrative for every Config finding, anchored to the model's actual RISK_LEVEL field (see CHANGELOG for the anchoring fix) rather than a free-text scan |
 | Req 10.4.1.1 | Automated mechanisms perform log reviews | EventBridge rule triggers `lambda/ingestor.py` on every AWS Config compliance-change event — zero manual polling |
-| Req 10.5 | Audit log history is retained and available for analysis | SQLite `compliance_findings` table uses `INSERT OR REPLACE` idempotency, safe across overlapping cron windows; `pipeline_runs` table tracks every execution |
+| Req 10.5 | Audit log history is retained and available for analysis | SQLite `compliance_findings` table is append-only by convention (the code never issues UPDATE or DELETE); `pipeline_runs` table tracks every execution |
 | Req 10.8 | Failures of critical security control systems are detected and alerted | SNS publish fires on every CRITICAL-rated finding |
 
 ---
 
-## SOX ITGC (IT General Controls)
+## SOX ITGC (IT General Controls) — mapped, not evaluated by the code
 
 | Control ID | Requirement | Implementation Evidence |
 |---|---|---|
@@ -29,13 +29,13 @@ This document maps the compliance controls actually implemented in this repo to 
 
 | Control ID | Requirement | Implementation Evidence |
 |---|---|---|
-| AC-6 | Least Privilege | `GRCPlatformPolicy` v2 is mostly action/ARN-scoped; Lambda role's `AmazonS3FullAccess` exception resolved 2026-09-05 (`compliance-monitor-lambda-s3-scoped`); one remaining documented exception (wildcard `bedrock:InvokeModel` resource) tracked in SECURITY.md rather than hidden |
+| AC-6 | Least Privilege | `GRCPlatformPolicy` v3 is mostly action/ARN-scoped; Lambda role's `AmazonS3FullAccess` exception resolved 2026-09-05 (`compliance-monitor-lambda-s3-scoped`); one remaining documented exception (wildcard `bedrock:InvokeModel` resource) tracked in SECURITY.md rather than hidden |
 | SI-10 | Information Input Validation | `_sanitize_input()` strips known prompt-injection patterns from raw Config finding text before it reaches the Bedrock prompt |
-| SI-12 | Information Management and Retention | `IAMAuditorGuardrail` (shared with P4) is now passed to every `invoke_model()` call via `guardrailIdentifier`/`guardrailVersion` — verified actively applied via `trace='ENABLED'` inspection (see CHANGELOG) |
+| SI-12 | Information Management and Retention | `IAMAuditorGuardrail` (shared with iam-auditor-ai) is passed to `invoke_model()` via `guardrailIdentifier`/`guardrailVersion` when `GUARDRAIL_ID` is set (and is not the placeholder value) — verified actively applied via `trace='ENABLED'` inspection (see CHANGELOG) |
 
 ---
 
-## ISO 27001:2022
+## ISO 27001:2022 — mapped, not evaluated by the code
 
 | Control | Requirement | Implementation Evidence |
 |---|---|---|
@@ -45,7 +45,7 @@ This document maps the compliance controls actually implemented in this repo to 
 
 ---
 
-## HIPAA Security Rule
+## HIPAA Security Rule — mapped, not evaluated by the code
 
 | Control | Requirement | Implementation Evidence |
 |---|---|---|

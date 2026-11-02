@@ -1,4 +1,4 @@
-# Contributing — GRC P2 Compliance Monitor
+# Contributing — grc-compliance-monitor
 
 This is a portfolio project maintained by a single operator. External contributions are welcome but scope is intentionally narrow.
 
@@ -40,9 +40,19 @@ python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env
+mkdir -p db logs
 python3 scripts/init_db.py
 python3 scripts/generate_mock_findings.py
 python3 monitor/monitor.py --mock
+```
+
+## Running Tests
+
+The tests in `tests/test_monitor.py` do not call AWS.
+
+```bash
+pip install pytest
+python -m pytest -q
 ```
 
 ---
@@ -51,7 +61,7 @@ python3 monitor/monitor.py --mock
 
 - Python: follow PEP 8; 4-space indentation; descriptive variable names
 - No `print` statements in library modules — use `logging`; print only in smoke test scripts and CLI entry points
-- All path references must use `os.path.join(os.path.expanduser("~"), ...)` — never hardcode usernames or absolute home paths
+- Resolve paths relative to the file (`Path(__file__).resolve().parent`) — never hardcode usernames or absolute home paths
 - New sanitization patterns in `_sanitize_input()` must include a comment explaining the injection vector they target
 - Any new Bedrock invocation path must pass through `_sanitize_input()` before prompt construction
 
