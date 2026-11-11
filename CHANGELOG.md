@@ -12,7 +12,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 - `dashboard.py` used `os.path` before `import os` — reproducible `NameError` on every startup. Fixed import order and replaced the `~/grc-compliance-monitor`-hardcoded path assumption (in `dashboard.py`, `monitor/monitor.py`, `scripts/cron_runner.py`) with paths resolved relative to each file's own location.
 - Rebuilt `lambda/ingestor.zip` — the real AWS account ID had been fixed in `ingestor.py`'s source but the packaged zip was never rebuilt, so the real value was still shipping in the tracked build artifact.
 - Purged the real AWS account ID and local username from git history via `git filter-repo` — INC-002 documented this exposure (a committed `.env`, `db/compliance_findings.db`, and a `.pyc` file, all in the initial commit) but its own assessment declined a history rewrite based on an incomplete review that missed the account ID appearing in the DB's AI-generated narrative text.
-- Bedrock Guardrail (`IAMAuditorGuardrail`) re-enabled on `invoke_model` — the original removal reason (empty text on full payloads, inherited from the same P4 finding) traced to the guardrail's now-already-removed topic policy, not the PII-blocking policy; retested against a realistic finding and via `trace='ENABLED'` inspection confirming the sensitive-information policy is actively applied, no regression of the original bug.
+- Bedrock Guardrail (`IAMAuditorGuardrail`) re-enabled on `invoke_model` — the original removal reason (empty text on full payloads, inherited from the same iam-auditor-ai finding) traced to the guardrail's now-already-removed topic policy, not the PII-blocking policy; retested against a realistic finding and via `trace='ENABLED'` inspection confirming the sensitive-information policy is actively applied, no regression of the original bug.
 - Corrected `compliance_findings` Glue-table claims in README/RUNBOOK.md — no such Glue table exists in this portfolio; findings live in local SQLite only. RUNBOOK's cross-join query is now explicitly marked not-currently-runnable rather than presented as ready to execute.
 - `_parse_recommendation()`'s RISK_LEVEL match is now anchored to the start of a line (`re.MULTILINE`) — README claimed "regex anchoring... filters LLM negation strings" but the original regex was a plain unanchored search, so a phrase like "...this would not be a RISK_LEVEL: CRITICAL finding..." inside the model's own NARRATIVE text could in principle be mismatched as the real field. Added a regression test for exactly this case.
 - Added `tests/test_monitor.py` — real pytest coverage for `_sanitize_input`, `_build_prompt`, and `_parse_recommendation`, including the anchoring fix above (13 tests). Previously referenced in the repo-structure tree but never existed.
@@ -31,7 +31,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 - Mock findings generator (`scripts/generate_mock_findings.py`) — three representative Config findings (restricted-ssh, s3-bucket-public-read-prohibited, mfa-enabled-for-iam-console-access) for local smoke testing without Lambda invocation
 - Cron scheduler (`scripts/cron_runner.py`) — polls S3 for findings in the last 7 hours; passes to `run_monitor()`; fires every 6 hours via cron with 1-hour overlap window at boundary
 - Flask dashboard (`dashboard.py`) — `GET /`, `GET /api/findings`, `GET /api/runs`, `GET /health`; reads SQLite only at request time; risk-level CSS badges; 30-second auto-refresh
-- `GRCPlatformPolicy` extended to v2 — added `GRCP2EventBridge`, `GRCP2Lambda`, `GRCP2Config`, `GRCP2IAMPassRole`, `GRCP2S3Write`, `GRCP2Glue`, `GRCP2Athena`, `GRCP2CloudWatch` statement blocks; all P1 statements preserved
+- `GRCPlatformPolicy` extended to v2 — added new EventBridge, Lambda, Config, IAM PassRole, S3 write, Glue, Athena and CloudWatch statement blocks; all grc-access-ai statements preserved
 - Lambda execution role `compliance-monitor-lambda-role` — trust policy scoped to `lambda.amazonaws.com`; attached `AmazonS3FullAccess` and `AWSLambdaBasicExecutionRole`
 - `.env.example` — safe configuration template with placeholder values for all 8 keys
 - `requirements.txt` — pinned Python dependencies
@@ -47,8 +47,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 - `datetime.datetime.utcnow()` deprecation — replaced with `datetime.datetime.now(datetime.UTC)` in `scripts/cron_runner.py`; remaining instance in `generate_mock_findings.py` flagged as technical debt
 
 ### Decisions
-- Reused P4 guardrail `IAMAuditorGuardrail` instead of creating a new one — PII-only scope was already confirmed correct during P4 build; avoids duplicate infrastructure; guardrail ID added to `.env` for future production enforcement
-- Guardrail not applied at `invoke_model` level — consistent with P4 finding that guardrail silently returns empty responses on full payloads; `_sanitize_input()` is the current prompt injection mitigation; flagged for re-evaluation before production deployment
+- Reused iam-auditor-ai guardrail `IAMAuditorGuardrail` instead of creating a new one — PII-only scope was already confirmed correct during the iam-auditor-ai build; avoids duplicate infrastructure; guardrail ID added to `.env` for future production enforcement
+- Guardrail not applied at `invoke_model` level — consistent with the iam-auditor-ai finding that guardrail silently returns empty responses on full payloads; `_sanitize_input()` is the current prompt injection mitigation; flagged for re-evaluation before production deployment
 
 ### Security
 - `.env` gitignored — no credentials in source control; `.env.example` contains placeholders only

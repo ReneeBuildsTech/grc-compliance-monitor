@@ -241,4 +241,4 @@ Compliance findings live in local SQLite (`db/compliance_findings.db`) and are n
 | `_sanitize_input()` always runs before `_build_prompt()` | Prompt injection from Config payloads is an untrusted external source vector |
 | `verify=False` is never used in any AWS SDK call | Not applicable here (no self-signed certs), but inherited constraint from grc-access-ai for consistency |
 | `.env` is never committed | AWS credentials, SNS ARN, and guardrail ID must not appear in source control |
-| Lambda role is scoped to `compliance-monitor-lambda-role` ARN | `GRCP2IAMPassRole` in `GRCPlatformPolicy` is resource-scoped to this role ARN only |
+| Lambda role is scoped to `compliance-monitor-lambda-role` ARN | The PassRole statement in `GRCPlatformPolicy` is resource-scoped to this role ARN only |

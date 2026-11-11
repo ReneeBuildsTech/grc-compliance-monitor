@@ -1,6 +1,6 @@
-# Incident Log — GRC P2 Compliance Monitor
+# Incident Log — grc-compliance-monitor
 
-This file documents operational incidents that occurred during the initial build and deployment of GRC P2. Incidents are recorded to support post-incident review, inform future operators, and satisfy audit trail requirements.
+This file documents operational incidents that occurred during the initial build and deployment of grc-compliance-monitor. Incidents are recorded to support post-incident review, inform future operators, and satisfy audit trail requirements.
 
 ---
 
@@ -14,13 +14,13 @@ This file documents operational incidents that occurred during the initial build
 | **Status** | Resolved |
 | **Duration** | ~25 minutes |
 | **Affected component** | All AWS CLI and boto3 API calls from `rhel10-iam` VM |
-| **Impact** | Prerequisites checklist failed; no AWS API calls could be made; P2 build blocked at Step 0 |
+| **Impact** | Prerequisites checklist failed; no AWS API calls could be made; grc-compliance-monitor build blocked at Step 0 |
 
 ---
 
 ### Summary
 
-All AWS API calls failed with `SignatureDoesNotMatch` at the start of the P2 build session. The VM system clock had drifted approximately 24 minutes behind real UTC time. AWS requires request signatures to be within 15 minutes of server time — the drift exceeded this threshold in both directions during recovery attempts, making the fix non-trivial.
+All AWS API calls failed with `SignatureDoesNotMatch` at the start of the grc-compliance-monitor build session. The VM system clock had drifted approximately 24 minutes behind real UTC time. AWS requires request signatures to be within 15 minutes of server time — the drift exceeded this threshold in both directions during recovery attempts, making the fix non-trivial.
 
 ---
 
@@ -195,4 +195,4 @@ The initial `.gitignore` did not include `.env`, `*.db`, or `db/mock_findings_*.
 
 ---
 
-*No additional incidents recorded for GRC P2 v1.0.0.*
+*No additional incidents recorded for grc-compliance-monitor v1.0.0.*
