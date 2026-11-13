@@ -22,7 +22,7 @@ MOCK_FINDINGS = [
     },
     {
         "config_rule": "mfa-enabled-for-iam-console-access",
-        "resource_id": "DENYLIST_ENTRY_27",
+        "resource_id": "<iam-admin-user>",
         "resource_type": "AWS::IAM::User",
         "compliance_type": "NON_COMPLIANT",
         "annotation": "IAM user does not have MFA enabled for console access"
