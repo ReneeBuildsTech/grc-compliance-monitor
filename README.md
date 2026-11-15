@@ -215,7 +215,7 @@ Compliance controls: PCI DSS v4.0 Req 6.4.3 · Req 10.4.1 · Req 10.4.1.1
 | Config rule scope | Lab account Config rules — not scoped to CDE-tagged resources specifically | Tag-based Config rule scope filtering; separate Config recorder for CDE resources |
 | Lambda cold start | No provisioned concurrency — cold start latency on first EventBridge trigger | Provisioned concurrency on `compliance-monitor-ingestor` for latency-sensitive CDE events |
 | SQLite at scale | Single-file DB suitable for simulation | Migrate to RDS PostgreSQL with row-level audit triggers and read replica for dashboard |
-| Dashboard auth | Flask dashboard unauthenticated and bound to `0.0.0.0`, reachable by any host that can reach port 5002 | OIDC-protected dashboard behind Entra ID or Cognito Conditional Access policy |
+| Dashboard auth | Flask dashboard has no authentication and binds to `127.0.0.1` by default (`DASHBOARD_HOST` overrides it) | OIDC-protected dashboard behind Entra ID or Cognito Conditional Access policy |
 | S3 Object Lock | Shared bucket uses versioning only — no WORM enforcement | Dedicated compliance bucket with S3 Object Lock in Compliance mode for Req 10.5 |
 | No shared Glue table | Findings live in local SQLite (`compliance_findings`) only — no cross-project Athena join against iam-auditor-ai's `iam_audit_logs` exists today, despite being referenced in RUNBOOK.md | Ship findings to the shared Glue catalog (`okta_siem_db` or a dedicated database), matching the pattern iam-auditor-ai and multicloud-identity-governance already use |
 
@@ -291,7 +291,7 @@ python3 monitor/monitor.py --mock
 
 # 9. Start Flask dashboard
 python3 dashboard.py
-# Visit http://<your-host-ip>:5002
+# Visit http://127.0.0.1:5002 (from another machine, use an SSH tunnel; see RUNBOOK.md)
 ```
 
 ---

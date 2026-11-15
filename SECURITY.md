@@ -37,14 +37,14 @@ You will receive a response within **72 hours**. If the vulnerability is confirm
 | Lambda resource policy | EventBridge invoke permission scoped to `org-compliance-drift` rule ARN via `ArnLike` condition |
 | Append-only evidence | SQLite `compliance_findings` table uses `INSERT OR IGNORE` on a unique `finding_key`, so a finding re-read from S3 is stored once; append-only by convention (the code never issues UPDATE or DELETE) |
 | Pipeline run records | `monitor/monitor.py` generates a new uuid `run_id` for each run and writes one `pipeline_runs` row with `INSERT OR REPLACE` |
-| Local-first architecture | Flask binds `0.0.0.0` on port 5002 and has no authentication, so any host that can reach the port can read the dashboard |
+| Local-first architecture | Flask binds `127.0.0.1` on port 5002 by default (`DASHBOARD_HOST` overrides it) and has no authentication, so a non-loopback value lets any host that can reach the port read the dashboard |
 | Account ID scrubbed | AWS account identifier removed from all Python source files, the packaged `lambda/ingestor.zip` build artifact, and git history (see CHANGELOG); visible only in `.env` (gitignored) |
 
 ---
 
 ## Known Limitations
 
-- **Flask runs without authentication** — the dashboard is intended for single-operator use on a private LAN. A production deployment should add authentication (e.g., AWS Cognito, API Gateway + IAM) before exposing the endpoint beyond localhost.
+- **Flask runs without authentication** — the dashboard binds to loopback by default and is intended for single-operator use on the local machine. A production deployment should add authentication (e.g., AWS Cognito, API Gateway + IAM) before exposing the endpoint beyond localhost.
 - **SNS alert is not retried** — a CRITICAL finding is written to SQLite before its SNS alert is sent; if the SNS call fails after the insert, the finding is stored, the error is logged, and a later run skips the finding as already stored, so no second alert is sent.
 - **An event without `event_time` that is delivered twice gets two keys** — `lambda/ingestor.py` fills a missing `event_time` with the current time, so the two copies differ in a key field and are both stored.
 - **SQLite is not multi-instance safe** — concurrent Flask workers or cron runs would cause write contention on `compliance_findings.db`. A production deployment should migrate to Amazon RDS or DynamoDB.
@@ -70,4 +70,4 @@ You will receive a response within **72 hours**. If the vulnerability is confirm
 | Use `git add -f .env` | `.gitignore` covers `.env` but `-f` overrides it |
 | Manually edit `compliance_findings.db` | Violates evidence integrity — the DB is an append-only audit artifact for QSA review |
 | Remove `_sanitize_input()` from the pipeline | The Guardrail's PII-only scope doesn't cover prompt injection; sanitization is still the primary injection control |
-| Expose Flask dashboard on a public IP without authentication | Dashboard has no auth layer and binds `0.0.0.0`; keep it on a private network until Cognito or API Gateway auth is added |
+| Expose Flask dashboard on a public IP without authentication | Dashboard has no auth layer and binds `127.0.0.1` by default; keep `DASHBOARD_HOST` on loopback until Cognito or API Gateway auth is added |

@@ -16,6 +16,7 @@ load_dotenv(dotenv_path=REPO_ROOT / ".env")
 
 app = Flask(__name__)
 FLASK_PORT = int(os.getenv("FLASK_PORT", 5002))
+DASHBOARD_HOST = os.getenv("DASHBOARD_HOST", "127.0.0.1")
 DB_PATH = REPO_ROOT / "db" / "compliance_findings.db"
 
 
@@ -102,4 +103,6 @@ def health():
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=FLASK_PORT, debug=False)
+    if DASHBOARD_HOST not in ("127.0.0.1", "localhost", "::1"):
+        print("[WARN] Dashboard is bound to a non-loopback address and has no authentication")
+    app.run(host=DASHBOARD_HOST, port=FLASK_PORT, debug=False)

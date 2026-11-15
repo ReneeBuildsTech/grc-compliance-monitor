@@ -61,8 +61,8 @@ aws sts get-caller-identity
 cd ~/grc-compliance-monitor
 source venv/bin/activate
 python3 dashboard.py
-# Running on http://0.0.0.0:5002
-# Access from Windows host: http://your-host-ip:5002
+# Running on http://127.0.0.1:5002
+# Access from the Windows host: use the SSH tunnel described at the end of this runbook, then open http://127.0.0.1:5002
 ```
 
 Verify in a second terminal:
@@ -314,3 +314,10 @@ ORDER BY
   cf.created_at DESC
 LIMIT 50;
 ```
+
+## Reaching the dashboard from another machine
+
+The dashboard binds to 127.0.0.1 by default, so it is not reachable from other hosts.
+Use an SSH tunnel: `ssh -L 5002:127.0.0.1:5002 <user>@<host>`, then open http://127.0.0.1:5002 on the local machine.
+VS Code Remote-SSH port forwarding also works.
+Setting `DASHBOARD_HOST` to a non-loopback value exposes an unauthenticated dashboard (see SECURITY.md).

@@ -171,7 +171,7 @@ CREATE TABLE pipeline_runs (
 
 **Component:** `dashboard.py`
 **Port:** `5002`
-**Host:** `0.0.0.0` (reachable by any host that can reach the port; no authentication)
+**Host:** `127.0.0.1` by default; `DASHBOARD_HOST` overrides it (a non-loopback value exposes the unauthenticated dashboard to every host that can reach the port)
 
 ### Endpoints
 
