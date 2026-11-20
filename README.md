@@ -178,7 +178,7 @@ Compliance controls: PCI DSS v4.0 Req 6.4.3 · Req 10.4.1 · Req 10.4.1.1
 | Log review process | `_parse_recommendation()` extracts a structured risk narrative; `test_parse_recommendation_does_not_match_risk_level_embedded_in_narrative` checks that a RISK_LEVEL phrase inside narrative text is not read as the field | `monitor/monitor.py` | PCI DSS Req 10.4.1 |
 | Prompt injection protection | `_sanitize_input()` strips injection patterns pre-invocation | `monitor/monitor.py` | NIST SP 800-53 SI-10 |
 | Output validation | `_parse_recommendation()` with regex anchoring | `monitor/monitor.py` | NIST SP 800-53 SI-10 |
-| IAM least privilege | `GRCPlatformPolicy` v3 mostly scoped to required actions and ARNs; two known exceptions documented in SECURITY.md | AWS IAM | NIST SP 800-53 AC-6 |
+| IAM least privilege | `GRCPlatformPolicy` v3: actions scoped per service, but 8 of its 11 statements still use `Resource: *` (checked on the deployed policy, 2026-11-18). The Bedrock wildcard and the PassRole statement's shadowed MFA condition are documented in SECURITY.md | AWS IAM | NIST SP 800-53 AC-6 |
 | PII blocking | Bedrock Guardrail applied on `invoke_model` when `GUARDRAIL_ID` is set | `monitor/monitor.py` | NIST SP 800-53 SI-12 |
 | Append-only audit evidence | Append-only by convention: the code never issues UPDATE or DELETE on findings | `monitor/monitor.py` | PCI DSS Req 10.5 |
 | CRITICAL alerting | SNS publish on CRITICAL risk findings | `monitor/monitor.py` | PCI DSS Req 10.8 |
@@ -197,7 +197,7 @@ Compliance controls: PCI DSS v4.0 Req 6.4.3 · Req 10.4.1 · Req 10.4.1.1
 | | Req 10.8 | Control failure alerts | SNS CRITICAL alert fires within EventBridge delivery window of Config state change |
 | **NIST SP 800-53 r5** | SI-10 | Information Input Validation | `_sanitize_input()` + `_parse_recommendation()` guard against injection and false positives |
 | | SI-12 | Information Management | Bedrock Guardrail blocks PII from appearing in AI-generated compliance narratives |
-| | AC-6 | Least Privilege | `GRCPlatformPolicy` v3 scoped to specific actions per service. Lambda role's `AmazonS3FullAccess` gap resolved 2026-09-05 (see SECURITY.md); one remaining documented exception (wildcard `bedrock:InvokeModel` resource) tracked in SECURITY.md's Known Limitations |
+| | AC-6 | Least Privilege | `GRCPlatformPolicy` v3 scopes actions per service. The Lambda role's `AmazonS3FullAccess` gap was resolved 2026-09-05 (see SECURITY.md). Two limitations remain documented in SECURITY.md's Known Limitations: the wildcard `bedrock:InvokeModel` resource, and the PassRole statement's MFA condition, which is currently shadowed and gives no practical protection |
 
 > **QSA Evidence Pointer:** Primary audit artifacts for this project:
 > - `db/compliance_findings.db` → `compliance_findings` table — risk level, AI narrative, and recommendation per Config finding
