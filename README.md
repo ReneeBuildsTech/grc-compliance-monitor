@@ -347,6 +347,9 @@ grc-compliance-monitor/
 │   └── cron_runner.py              # Scheduled S3 poll + pipeline runner (every 6h)
 ├── tests/
 │   ├── __init__.py
+│   ├── test_dashboard.py           # 2 tests: dashboard bind address
+│   ├── test_dedupe.py              # 12 tests: finding de-duplication in monitor/monitor.py
+│   ├── test_init_db.py             # 2 tests: finding_key schema in scripts/init_db.py
 │   └── test_monitor.py             # 13 unit tests: _sanitize_input, _build_prompt, _parse_recommendation
 ├── db/                             # SQLite DB (gitignored)
 ├── logs/                           # Cron and run logs (gitignored)
